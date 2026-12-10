@@ -9,7 +9,7 @@ Loose monorepo, no workspaces: `cd` into an app and run its own install.
 - Marketing deploys on push to `master` touching `apps/marketing/**` (CI). iOS release: `/release-ios`.
 
 ## Guardrails
-- Never upgrade `@aws-sdk/*` (pinned 3.188.0): newer versions break Hetzner uploads.
+- Do not upgrade `@aws-sdk/*` (pinned 3.188.0) without testing against Hetzner: newer versions break Hetzner uploads.
 - A release tag `vX.Y.Z` must equal `expo.version` in `app.json` (CalVer `YY.M.MICRO`).
 - Secrets go through `expo-secure-store` (Keychain).
 - Don't mass-fix pre-existing lint warnings in unrelated changes.
