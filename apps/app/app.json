@@ -2,7 +2,7 @@
   "expo": {
     "name": "Universal S3 client",
     "slug": "universal-s3-client",
-    "version": "26.5.1",
+    "version": "26.12.0",
     "orientation": "portrait",
     "icon": "./assets/aws_buckets3.png",
     "userInterfaceStyle": "automatic",
