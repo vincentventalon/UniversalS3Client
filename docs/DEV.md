@@ -23,7 +23,7 @@ Moved from CLAUDE.md on 2026-12-10.
 - CI (`.github/workflows/lint.yml`) runs lint + tests for the app and `npm run check` for marketing on every push/PR.
 - **AWS SDK v3 is pinned to 3.188.0 for Hetzner compatibility** (newer versions enforce payload checksums that break Hetzner uploads). Do not upgrade `@aws-sdk/*` without testing against Hetzner.
 - Versioning is CalVer `YY.M.MICRO` in `app.json` (`expo.version`). A release tag `vX.Y.Z` **must** match `expo.version` or CI fails — use `/release-ios`.
-- TypeScript is `strict`. Styling is Emotion (CSS-in-JS) + react-native-paper. Secrets go through `expo-secure-store` (Keychain).
+- TypeScript is `strict`. UI is built on the in-house design system: tokens in `src/theme/`, primitives in `src/ui/` (rules and snippets in `src/ui/README.md` — never hardcode a colour; toasts and in-app dialogs instead of `Alert.alert`). Light and dark follow the system. No iOS simulator on the Mac: screens are checked as the react-native-web render at phone size. Secrets go through `expo-secure-store` (Keychain).
 
 ## apps/marketing (Astro)
 
