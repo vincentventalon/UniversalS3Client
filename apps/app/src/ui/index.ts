@@ -15,7 +15,7 @@ export {
   continuousCorners,
   hitSlopFor,
 } from '../theme';
-export type { AppTheme, ColorTokens, FileKind, ColorSchemePreference, TypographyVariant } from '../theme';
+export type { AppTheme, ColorTokens, FileKind, Hue, ColorSchemePreference, TypographyVariant } from '../theme';
 
 export { UIProvider } from './UIProvider';
 export type { UIProviderProps } from './UIProvider';

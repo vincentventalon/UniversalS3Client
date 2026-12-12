@@ -1,578 +1,570 @@
-import React from 'react';
-import { StyleSheet, View, Linking, Alert, Share } from 'react-native';
-import { Card, Text, IconButton, Button, Portal, Modal, TextInput } from 'react-native-paper';
 import * as Clipboard from 'expo-clipboard';
-import * as Sharing from 'expo-sharing';
-import { S3Provider, S3Object } from '../types';
-import { getObjectUrl, getSignedObjectUrl, deleteObject } from '../services/s3Service';
-import { isCsvFile, isJsonFile, isYamlFile, isTextFile, getFileType } from '../utils/fileUtils';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Linking, Platform, Share, View } from 'react-native';
+import { copyFile, deleteObject, getObjectUrl, getSignedObjectUrl, listBucketObjects } from '../services/s3Service';
+import type { S3Object, S3Provider } from '../types';
+import {
+  Banner,
+  Button,
+  ConfirmDialog,
+  Header,
+  IconButton,
+  makeStyles,
+  OptionSheet,
+  PromptDialog,
+  Row,
+  Screen,
+  Section,
+  space,
+  Text,
+  useScreenLayout,
+  useToast,
+} from '../ui';
+import { getFileKind } from '../ui/fileKind';
+import { isCsvFile, isImageFile, isJsonFile, isTextFile, isYamlFile } from '../utils/fileUtils';
 import CsvViewer from './CsvViewer';
 import JsonViewer from './JsonViewer';
-import YamlViewer from './YamlViewer';
 import TextViewer from './TextViewer';
+import {
+  DEFAULT_LINK_EXPIRY,
+  describeKind,
+  encodeKeyForUrl,
+  expiryLabel,
+  formatBytes,
+  formatExactBytes,
+  formatExactDate,
+  formatExpiry,
+  formatFriendlyDate,
+  LINK_EXPIRY_OPTIONS,
+  parentFolderName,
+  parentPrefix,
+  validateFileName,
+} from './viewers/format';
+import { actionErrorReason, looksLikeText } from './viewers/loadErrors';
+import { ExcerptPreview, FullImageView, IconPreview, ImagePreview } from './viewers/ObjectPreview';
+import { useObjectProbe } from './viewers/useObjectProbe';
+import YamlViewer from './YamlViewer';
+
+/** What changed from the details screen, so the file list can refresh. */
+export type ObjectChange =
+  | { type: 'renamed'; previousKey: string; object: S3Object }
+  | { type: 'deleted'; object: S3Object }
+  | { type: 'saved'; object: S3Object };
 
 interface ObjectDetailsProps {
   provider: S3Provider;
   bucketName: string;
   object: S3Object;
   onBack: () => void;
+  /**
+   * Optional. Called after a rename, a delete or a save from a viewer. The
+   * screen goes back by itself after a delete; after a rename it stays, showing
+   * the new name. Use it to refresh the list the user returns to.
+   */
+  onObjectChanged?: (change: ObjectChange) => void;
 }
 
-function ObjectDetails({ provider, bucketName, object, onBack }: ObjectDetailsProps) {
-  const [isLoadingUrl, setIsLoadingUrl] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const [isRenameModalVisible, setIsRenameModalVisible] = React.useState(false);
-  const [newName, setNewName] = React.useState(object.name);
-  const [isRenaming, setIsRenaming] = React.useState(false);
-  const [isDeleting, setIsDeleting] = React.useState(false);
-  const [viewerMode, setViewerMode] = React.useState<'details' | 'csv' | 'json' | 'yaml' | 'text'>('details');
+type ViewerKind = 'csv' | 'json' | 'yaml' | 'text';
+type Mode = 'details' | 'viewer' | 'image';
 
-  function formatSize(bytes: number): string {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  }
+function viewerFor(name: string): ViewerKind | null {
+  if (isJsonFile(name)) return 'json';
+  if (isYamlFile(name)) return 'yaml';
+  if (isCsvFile(name)) return 'csv';
+  if (isTextFile(name)) return 'text';
+  return null;
+}
 
-  function formatDate(date: Date | null): string {
-    if (!date) return 'N/A';
-    return date.toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  }
+const VIEW_LABEL: Record<ViewerKind, string> = {
+  csv: 'View Table',
+  json: 'View JSON',
+  yaml: 'View YAML',
+  text: 'View Text',
+};
 
-  const handleCopyPath = async () => {
-    try {
-      await Clipboard.setStringAsync(object.fullPath || object.key);
-      Alert.alert('Copied', 'Full path copied to clipboard');
-    } catch (err) {
-      Alert.alert('Error', 'Could not copy to clipboard');
-    }
-  };
+const TEXTUAL_TYPE = /^(text\/|application\/(json|xml|x-yaml|yaml|javascript|x-sh|toml|sql|x-ndjson))/i;
 
-  const handleSharePath = async () => {
-    const pathToShare = object.fullPath || object.key;
-    
-    try {
-      await Share.share({
-        message: pathToShare,
-        title: `Share path for ${object.name}`,
-      });
-    } catch (err: any) {
-      // If sharing was cancelled by user, don't show error
-      if (err.message === 'User did not share') {
-        return;
-      }
-      
-      // Fallback to copying path if sharing fails
+/**
+ * Details of one object: preview, name and kind, link sharing with an explicit
+ * expiry, metadata, rename and delete; opens the text / JSON / YAML / CSV viewers
+ * and a full-screen image.
+ */
+function ObjectDetails({ provider, bucketName, object, onBack, onObjectChanged }: ObjectDetailsProps) {
+  const s = useStyles();
+  const toast = useToast();
+  const { contentWidth, windowHeight } = useScreenLayout();
+
+  const [current, setCurrent] = useState<S3Object>(object);
+  useEffect(() => setCurrent(object), [object]);
+  const [mode, setMode] = useState<Mode>('details');
+
+  const isFolder = current.isFolder;
+  const isImage = !isFolder && isImageFile(current.name);
+  const knownViewer = isFolder ? null : viewerFor(current.name);
+  const kind = getFileKind(current.name, isFolder);
+  // Unknown or "code" extensions (.toml, .sql, Dockerfile…) get a peek to see if they are text.
+  const sniff = !isFolder && !knownViewer && (kind === 'other' || kind === 'code') && current.size <= 50 * 1024 * 1024;
+  const probe = useObjectProbe(provider, bucketName, current, { excerpt: !!knownViewer || sniff });
+  const probeState = probe.state;
+  const sniffedText =
+    sniff &&
+    probeState.status === 'ready' &&
+    probeState.excerpt !== null &&
+    (TEXTUAL_TYPE.test(probeState.contentType ?? '') || looksLikeText(probeState.excerpt));
+  const viewer: ViewerKind | null = knownViewer ?? (sniffedText ? 'text' : null);
+  const contentType = probeState.status === 'ready' ? probeState.contentType : null;
+  // Path-style public URL; the key is URL-encoded in what gets copied (spaces, accents…).
+  const publicUrl = getObjectUrl(provider, bucketName, current.key);
+  const publicUrlEncoded = getObjectUrl(provider, bucketName, encodeKeyForUrl(current.key));
+
+  // Link sharing
+  const [expiry, setExpiry] = useState(DEFAULT_LINK_EXPIRY);
+  const [expiryOpen, setExpiryOpen] = useState(false);
+  const [busy, setBusy] = useState<'copy' | 'share' | 'open' | null>(null);
+
+  const signed = useCallback(
+    (seconds: number) => getSignedObjectUrl(provider, bucketName, current.key, seconds),
+    [provider, bucketName, current.key]
+  );
+
+  const copyText = useCallback(
+    async (text: string, message: string) => {
       try {
-        await Clipboard.setStringAsync(pathToShare);
-        Alert.alert('Path Copied', 'Sharing failed, but path was copied to clipboard');
-      } catch (clipboardErr) {
-        Alert.alert('Error', 'Could not share or copy path');
-        console.error('Error sharing path:', err);
+        await Clipboard.setStringAsync(text);
+        toast.success(message);
+      } catch {
+        toast.error('Couldn’t copy to the clipboard.');
       }
+    },
+    [toast]
+  );
+
+  const copyLink = async () => {
+    setBusy('copy');
+    try {
+      const link = await signed(expiry);
+      await copyText(link, `Link copied · works ${formatExpiry(expiry)}`);
+    } catch (e) {
+      toast.error(`Couldn’t create a link: ${actionErrorReason(e)}.`);
+    } finally {
+      setBusy(null);
     }
   };
 
-  const handleShareLink = async () => {
+  const shareLink = async () => {
+    setBusy('share');
+    let link: string | null = null;
     try {
-      setIsLoadingUrl(true);
-      const signedUrl = await getSignedObjectUrl(provider, bucketName, object.key);
-      
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(signedUrl, {
-          mimeType: 'text/plain',
-          dialogTitle: `Share ${object.name}`,
-          UTI: 'public.url'
-        });
+      link = await signed(expiry);
+      const result =
+        Platform.OS === 'ios'
+          ? await Share.share({ url: link }, { subject: current.name })
+          : await Share.share(
+              { message: link, title: current.name, url: link },
+              { dialogTitle: `Share “${current.name}”` }
+            );
+      if (result.action === Share.sharedAction) toast.success(`Link shared · works ${formatExpiry(expiry)}`);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '';
+      if (/abort|cancel|did not share/i.test(message)) return;
+      if (link) {
+        // No share sheet (desktop browsers): hand over the link through the clipboard instead.
+        await copyText(link, `Sharing isn’t available here, so the link was copied · works ${formatExpiry(expiry)}`);
       } else {
-        // Fallback to copying URL if sharing is not available
-        await Clipboard.setStringAsync(signedUrl);
-        Alert.alert('URL Copied', 'Share URL copied to clipboard');
+        toast.error(`Couldn’t create a link: ${actionErrorReason(e)}.`);
       }
-    } catch (err: any) {
-      setError('Could not generate share URL');
-      console.error('Error generating share URL:', err);
     } finally {
-      setIsLoadingUrl(false);
+      setBusy(null);
     }
   };
 
-  const handleOpenObject = async () => {
-    setIsLoadingUrl(true);
-    setError(null);
+  const openInBrowser = async () => {
+    setBusy('open');
     try {
-      const signedUrl = await getSignedObjectUrl(provider, bucketName, object.key);
-      Linking.openURL(signedUrl).catch(err => {
-        setError('Could not open the URL');
-        console.error('Error opening URL:', err);
-      });
-    } catch (err: any) {
-      setError('Could not generate signed URL');
-      console.error('Error generating signed URL:', err);
+      await Linking.openURL(await signed(3600));
+    } catch (e) {
+      toast.error(`Couldn’t open “${current.name}”: ${actionErrorReason(e)}.`);
     } finally {
-      setIsLoadingUrl(false);
+      setBusy(null);
     }
   };
 
-  async function handleDelete() {
-    Alert.alert(
-      'Delete Object',
-      `Permanently delete "${object.name}"?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete', style: 'destructive', onPress: async () => {
-            setIsDeleting(true);
-            try {
-              await deleteObject(provider, bucketName, object.key);
-              Alert.alert('Success', 'Object deleted successfully');
-              onBack();
-            } catch (err) {
-              Alert.alert('Error', 'Error deleting object');
-            } finally {
-              setIsDeleting(false);
-            }
-          }
-        }
-      ]
-    );
-  }
+  const sharePath = async () => {
+    try {
+      await Share.share({ message: current.key }, { subject: current.name });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '';
+      if (/abort|cancel|did not share/i.test(message)) return;
+      await copyText(current.key, 'Path copied');
+    }
+  };
 
-  async function handleRename() {
-    if (!newName.trim() || newName === object.name) {
-      setIsRenameModalVisible(false);
+  // Rename / delete. Toasts are shown once the dialog is gone (they draw under modals).
+  const afterClose = useRef<(() => void) | null>(null);
+  const runAfterClose = () => {
+    const fn = afterClose.current;
+    afterClose.current = null;
+    fn?.();
+  };
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  const rename = async (value: string) => {
+    const newName = value.trim();
+    if (newName === current.name) {
+      setRenameOpen(false);
       return;
     }
-    setIsRenaming(true);
+    const prefix = parentPrefix(current.key);
+    const newKey = prefix + newName;
     try {
-      // Copy the object under the new name then delete the old one
-      const client = new (require('@aws-sdk/client-s3').S3Client)({
-        region: provider.region || 'us-east-1',
-        endpoint: provider.endpoint,
-        credentials: {
-          accessKeyId: provider.accessKey,
-          secretAccessKey: provider.secretKey
-        },
-        forcePathStyle: provider.type !== 'aws',
-      });
-      const CopyObjectCommand = require('@aws-sdk/client-s3').CopyObjectCommand;
-      await client.send(new CopyObjectCommand({
-        Bucket: bucketName,
-        CopySource: `/${bucketName}/${object.key}`,
-        Key: object.key.replace(/[^/]+$/, newName),
-      }));
-      await deleteObject(provider, bucketName, object.key);
-      Alert.alert('Success', 'Object renamed successfully');
-      setIsRenameModalVisible(false);
-      onBack();
-    } catch (err) {
-      Alert.alert('Error', 'Error renaming object');
-    } finally {
-      setIsRenaming(false);
+      const siblings = await listBucketObjects(provider, bucketName, prefix);
+      if (siblings.some((o) => o.key === newKey || o.key === `${newKey}/`)) {
+        throw new Error(`“${newName}” already exists in this folder. Choose another name.`);
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('already exists')) throw e;
+      // Listing failed (permissions…): the copy below will report real problems.
     }
-  }
-
-  const handleOpenViewer = (type: 'csv' | 'json' | 'yaml' | 'text') => {
-    setViewerMode(type);
+    try {
+      // copyFile URL-encodes non-ASCII copy sources itself (accents, "—", emoji).
+      await copyFile(provider, bucketName, current.key, newKey);
+    } catch (e) {
+      throw new Error(`Couldn’t rename: ${actionErrorReason(e)}.`);
+    }
+    const previousKey = current.key;
+    const renamed: S3Object = { ...current, key: newKey, name: newName, fullPath: newKey };
+    let leftover = false;
+    try {
+      await deleteObject(provider, bucketName, previousKey);
+    } catch {
+      leftover = true;
+    }
+    setCurrent(renamed);
+    onObjectChanged?.({ type: 'renamed', previousKey, object: renamed });
+    afterClose.current = () =>
+      leftover
+        ? toast.error(`Copied as “${newName}”, but “${current.name}” couldn’t be removed. Delete it from the list.`)
+        : toast.success(`Renamed to “${newName}”`);
+    setRenameOpen(false);
   };
 
-  const handleBackToDetails = () => {
-    setViewerMode('details');
+  const remove = async () => {
+    try {
+      await deleteObject(provider, bucketName, current.key);
+      afterClose.current = () => {
+        toast.success(`Deleted “${current.name}”`);
+        onObjectChanged?.({ type: 'deleted', object: current });
+        onBack();
+      };
+    } catch (e) {
+      afterClose.current = () => toast.error(`Couldn’t delete “${current.name}”: ${actionErrorReason(e)}.`);
+    }
+    setDeleteOpen(false);
   };
 
-  // Show appropriate viewer based on mode
-  if (viewerMode === 'csv') {
+  const onSaved = useCallback(
+    (size: number) => {
+      const saved: S3Object = { ...current, size, lastModified: new Date() };
+      setCurrent(saved);
+      onObjectChanged?.({ type: 'saved', object: saved });
+    },
+    [current, onObjectChanged]
+  );
+
+  // Sub-screens
+  const backToDetails = useCallback(() => setMode('details'), []);
+  if (mode === 'viewer' && viewer) {
+    const props = { provider, bucketName, object: current, onBack: backToDetails, backLabel: 'Info', onSaved };
+    if (viewer === 'csv') return <CsvViewer {...props} />;
+    if (viewer === 'json') return <JsonViewer {...props} />;
+    if (viewer === 'yaml') return <YamlViewer {...props} />;
+    return <TextViewer {...props} />;
+  }
+  if (mode === 'image' && isImage) {
     return (
-      <CsvViewer
+      <FullImageView
         provider={provider}
         bucketName={bucketName}
-        object={object}
-        onBack={handleBackToDetails}
+        object={current}
+        onBack={backToDetails}
+        onShare={shareLink}
       />
     );
   }
 
-  if (viewerMode === 'json') {
-    return (
-      <JsonViewer
+  const previewWidth = contentWidth;
+  const notFound = probeState.status === 'error' && probeState.error.title === 'File not found';
+  let preview: React.ReactNode;
+  if (isImage) {
+    preview = (
+      <ImagePreview
+        key={current.key}
         provider={provider}
         bucketName={bucketName}
-        object={object}
-        onBack={handleBackToDetails}
+        object={current}
+        width={previewWidth}
+        maxHeight={Math.round(Math.min(windowHeight * 0.5, 480))}
+        onOpen={() => setMode('image')}
       />
     );
+  } else if (viewer && !notFound) {
+    preview = (
+      <ExcerptPreview
+        probe={probeState}
+        language={viewer === 'text' ? 'plain' : viewer}
+        onOpen={() => setMode('viewer')}
+        onRetry={probe.reload}
+        openLabel={VIEW_LABEL[viewer]}
+        size={current.size}
+        width={previewWidth}
+      />
+    );
+  } else {
+    preview = <IconPreview object={current} width={previewWidth} />;
   }
 
-  if (viewerMode === 'yaml') {
-    return (
-      <YamlViewer
-        provider={provider}
-        bucketName={bucketName}
-        object={object}
-        onBack={handleBackToDetails}
-      />
-    );
-  }
-
-  if (viewerMode === 'text') {
-    return (
-      <TextViewer
-        provider={provider}
-        bucketName={bucketName}
-        object={object}
-        onBack={handleBackToDetails}
-      />
-    );
-  }
+  const kindText = isFolder ? 'Folder' : describeKind(current.name);
+  const showOpenButton = !isFolder && !isImage && !viewer && !(sniff && probeState.status === 'loading');
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <IconButton 
-          icon="arrow-left" 
-          size={24} 
-          onPress={onBack}
-          style={styles.backButton}
+    <Screen
+      header={
+        <Header
+          onBack={onBack}
+          backLabel={parentFolderName(current.key, bucketName)}
+          right={
+            isFolder ? undefined : (
+              <IconButton
+                icon="export-variant"
+                accessibilityLabel="Share Link"
+                onPress={shareLink}
+                loading={busy === 'share'}
+              />
+            )
+          }
         />
-        <Text style={styles.headerTitle}>Object Details</Text>
+      }
+      scroll
+      testID="object-details"
+    >
+      {notFound ? (
+        <Banner
+          tone="warning"
+          title="This file isn’t in the bucket anymore"
+          message="It may have been moved, renamed or deleted from another device. Go back and refresh the folder."
+          style={s.banner}
+        />
+      ) : null}
+      <View style={s.hero}>
+        {preview}
+        <Text variant="title3" align="center" selectable style={s.name} testID="object-name">
+          {current.name}
+        </Text>
+        <Text variant="subhead" color="secondary" align="center">
+          {isFolder ? 'Folder' : `${kindText} · ${formatBytes(current.size)}`}
+        </Text>
+        {showOpenButton ? (
+          <Button
+            title="Open in Browser"
+            icon="open-in-new"
+            onPress={openInBrowser}
+            loading={busy === 'open'}
+            style={s.primary}
+          />
+        ) : null}
       </View>
 
-      <Card style={styles.card}>
-        <Card.Content>
-          <View style={styles.row}>
-            <Text style={styles.label}>Name:</Text>
-            <Text style={styles.value}>{object.name}</Text>
-          </View>
+      {!isFolder ? (
+        <Section
+          title="Share a Link"
+          footer={`Anyone with the link can download this file ${formatExpiry(expiry)}, without your keys.`}
+        >
+          <Row title="Copy Link" icon="link-variant" onPress={copyLink} disabled={busy === 'copy'} testID="copy-link" />
+          <Row title="Share Link…" icon="export-variant" onPress={shareLink} disabled={busy === 'share'} />
+          <Row
+            title="Link Expires After"
+            icon="timer-outline"
+            iconTone="neutral"
+            value={expiryLabel(expiry)}
+            accessory="chevron"
+            onPress={() => setExpiryOpen(true)}
+            testID="link-expiry"
+          />
+        </Section>
+      ) : null}
 
-          <View style={styles.row}>
-            <Text style={styles.label}>Type:</Text>
-            <Text style={styles.value}>{object.isFolder ? 'Folder' : 'File'}</Text>
-          </View>
+      <Section
+        title="Information"
+        footer={
+          isFolder
+            ? undefined
+            : 'The URL only works if the bucket allows public reads. For a private file, share a link instead.'
+        }
+      >
+        <Row title="Kind" value={kindText} />
+        {!isFolder ? (
+          <Row
+            title="Size"
+            accessibilityLabel={`Size, ${formatBytes(current.size)}, ${formatExactBytes(current.size)}`}
+            trailing={
+              <InfoValue
+                primary={formatBytes(current.size)}
+                secondary={current.size >= 1024 ? formatExactBytes(current.size) : undefined}
+              />
+            }
+          />
+        ) : null}
+        {!isFolder ? (
+          <Row
+            title="Modified"
+            accessibilityLabel={`Modified, ${formatExactDate(current.lastModified)}`}
+            trailing={
+              <InfoValue
+                primary={formatFriendlyDate(current.lastModified)}
+                secondary={current.lastModified ? formatExactDate(current.lastModified) : undefined}
+              />
+            }
+          />
+        ) : null}
+        {contentType ? <Row title="Content Type" trailing={<InfoValue primary={contentType} mono />} /> : null}
+        <Row title="Bucket" value={bucketName} />
+        <Row
+          title="Path"
+          subtitle={current.key}
+          subtitleMono
+          subtitleLines={8}
+          onPress={() => copyText(current.key, 'Path copied')}
+          accessibilityHint="Copies the path"
+          accessibilityActions={[{ name: 'share', label: 'Share Path' }]}
+          onAccessibilityAction={(e) => {
+            if (e.nativeEvent.actionName === 'share') sharePath();
+          }}
+          trailing={
+            <IconButton icon="export-variant" size="small" accessibilityLabel="Share Path" onPress={sharePath} />
+          }
+          testID="path-row"
+        />
+        {!isFolder ? (
+          <Row
+            title="URL"
+            subtitle={publicUrl}
+            subtitleMono
+            subtitleLines={8}
+            onPress={() => copyText(publicUrlEncoded, 'URL copied')}
+            accessibilityHint="Copies the URL"
+            trailing={
+              <IconButton
+                icon="content-copy"
+                size="small"
+                accessibilityLabel="Copy URL"
+                onPress={() => copyText(publicUrlEncoded, 'URL copied')}
+              />
+            }
+          />
+        ) : null}
+      </Section>
+      {!isFolder ? (
+        <Section>
+          {!showOpenButton ? (
+            <Row title="Open in Browser" icon="open-in-new" onPress={openInBrowser} disabled={busy === 'open'} />
+          ) : null}
+          <Row title="Rename…" icon="pencil-outline" onPress={() => setRenameOpen(true)} testID="rename-row" />
+          <Row
+            title="Delete…"
+            icon="trash-can-outline"
+            destructive
+            onPress={() => setDeleteOpen(true)}
+            testID="delete-row"
+          />
+        </Section>
+      ) : null}
 
-          {!object.isFolder && (
-            <>
-              <View style={styles.row}>
-                <Text style={styles.label}>Size:</Text>
-                <Text style={styles.value}>{formatSize(object.size)}</Text>
-              </View>
+      <OptionSheet
+        visible={expiryOpen}
+        onDismiss={() => setExpiryOpen(false)}
+        title="Link Expires After"
+        options={LINK_EXPIRY_OPTIONS.map((o) => ({
+          value: String(o.seconds),
+          label: o.label,
+          description: `Works ${formatExpiry(o.seconds)}`,
+        }))}
+        value={String(expiry)}
+        onSelect={(v) => setExpiry(Number(v))}
+      />
+      <PromptDialog
+        visible={renameOpen}
+        title="Rename"
+        message={`In ${parentPrefix(current.key) || `${bucketName} (top level)`}`}
+        initialValue={current.name}
+        selectBaseName
+        confirmLabel="Rename"
+        validate={validateFileName}
+        onSubmit={rename}
+        onCancel={() => setRenameOpen(false)}
+        onClosed={runAfterClose}
+        testID="rename-dialog"
+      />
+      <ConfirmDialog
+        visible={deleteOpen}
+        title={`Delete “${current.name}”?`}
+        message="This file will be permanently deleted. This can’t be undone."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={remove}
+        onCancel={() => setDeleteOpen(false)}
+        onClosed={runAfterClose}
+        testID="delete-dialog"
+      />
+    </Screen>
+  );
+}
 
-              <View style={styles.row}>
-                <Text style={styles.label}>Last Modified:</Text>
-                <Text style={styles.value}>{formatDate(object.lastModified)}</Text>
-              </View>
-            </>
-          )}
-
-          <View style={styles.pathContainer}>
-            <View style={styles.pathHeader}>
-              <Text style={styles.label}>Full Path:</Text>
-              <View style={styles.pathActionsContainer}>
-                <IconButton 
-                  icon="content-copy" 
-                  size={20} 
-                  onPress={handleCopyPath}
-                  style={styles.pathActionButton}
-                />
-                <IconButton 
-                  icon="share" 
-                  size={20} 
-                  onPress={handleSharePath}
-                  style={styles.pathActionButton}
-                />
-              </View>
-            </View>
-            <Text style={styles.pathValue} selectable numberOfLines={0}>
-              {object.fullPath || object.key}
-            </Text>
-          </View>
-
-          {!object.isFolder && (
-            <>
-              <View style={styles.actionButtonsContainer}>
-                <Button
-                  mode="contained"
-                  onPress={handleOpenObject}
-                  style={[styles.actionButton, styles.primaryButton]}
-                  loading={isLoadingUrl}
-                  disabled={isLoadingUrl}
-                  icon="open-in-new"
-                  contentStyle={styles.buttonContent}
-                >
-                  Open Link
-                </Button>
-                
-                <Button
-                  mode="outlined"
-                  onPress={handleShareLink}
-                  style={[styles.actionButton, styles.secondaryButton]}
-                  loading={isLoadingUrl}
-                  disabled={isLoadingUrl}
-                  icon="share"
-                  contentStyle={styles.buttonContent}
-                >
-                  Share Link
-                </Button>
-              </View>
-
-              {/* File Viewer Buttons */}
-              {(isCsvFile(object.name) || isJsonFile(object.name) || isYamlFile(object.name) || isTextFile(object.name)) && (
-                <View style={styles.viewerButtonsContainer}>
-                  {isCsvFile(object.name) && (
-                    <Button
-                      mode="contained"
-                      onPress={() => handleOpenViewer('csv')}
-                      style={[styles.actionButton, styles.viewerButton]}
-                      icon="table"
-                      contentStyle={styles.buttonContent}
-                    >
-                      Open CSV Viewer
-                    </Button>
-                  )}
-                  
-                  {isJsonFile(object.name) && (
-                    <Button
-                      mode="contained"
-                      onPress={() => handleOpenViewer('json')}
-                      style={[styles.actionButton, styles.viewerButton]}
-                      icon="code-json"
-                      contentStyle={styles.buttonContent}
-                    >
-                      Open JSON Viewer
-                    </Button>
-                  )}
-                  
-                  {isYamlFile(object.name) && (
-                    <Button
-                      mode="contained"
-                      onPress={() => handleOpenViewer('yaml')}
-                      style={[styles.actionButton, styles.viewerButton]}
-                      icon="code-tags"
-                      contentStyle={styles.buttonContent}
-                    >
-                      Open YAML Viewer
-                    </Button>
-                  )}
-                  
-                  {isTextFile(object.name) && (
-                    <Button
-                      mode="contained"
-                      onPress={() => handleOpenViewer('text')}
-                      style={[styles.actionButton, styles.viewerButton]}
-                      icon="file-document"
-                      contentStyle={styles.buttonContent}
-                    >
-                      Open Text Viewer
-                    </Button>
-                  )}
-                </View>
-              )}
-
-              {error && <Text style={styles.errorText}>{error}</Text>}
-              
-              <View style={styles.managementButtonsContainer}>
-                <Button
-                  mode="outlined"
-                  onPress={() => setIsRenameModalVisible(true)}
-                  style={[styles.actionButton, styles.managementButton]}
-                  disabled={isRenaming}
-                  icon="pencil"
-                  contentStyle={styles.buttonContent}
-                >
-                  Rename
-                </Button>
-                
-                <Button
-                  mode="contained"
-                  onPress={handleDelete}
-                  style={[styles.actionButton, styles.deleteButton]}
-                  loading={isDeleting}
-                  disabled={isDeleting}
-                  icon="delete"
-                  contentStyle={styles.buttonContent}
-                >
-                  Delete
-                </Button>
-              </View>
-
-              <Portal>
-                <Modal 
-                  visible={isRenameModalVisible} 
-                  onDismiss={() => setIsRenameModalVisible(false)} 
-                  contentContainerStyle={styles.modalContainer}
-                >
-                  <Text style={styles.modalTitle}>Rename Object</Text>
-                  <TextInput
-                    mode="outlined"
-                    label="New name"
-                    value={newName}
-                    onChangeText={setNewName}
-                    style={styles.modalInput}
-                  />
-                  <View style={styles.modalButtonsContainer}>
-                    <Button 
-                      mode="contained" 
-                      onPress={handleRename} 
-                      loading={isRenaming} 
-                      disabled={isRenaming || !newName.trim() || newName === object.name}
-                      style={[styles.modalButton, styles.primaryButton]}
-                    >
-                      Rename
-                    </Button>
-                    <Button 
-                      mode="text" 
-                      onPress={() => setIsRenameModalVisible(false)} 
-                      disabled={isRenaming}
-                      style={styles.modalButton}
-                    >
-                      Cancel
-                    </Button>
-                  </View>
-                </Modal>
-              </Portal>
-            </>
-          )}
-        </Card.Content>
-      </Card>
+/** Right-aligned value with an optional second, more precise line. */
+function InfoValue({ primary, secondary, mono }: { primary: string; secondary?: string; mono?: boolean }) {
+  const s = useStyles();
+  return (
+    <View style={s.infoValue}>
+      <Text
+        variant={mono ? 'subhead' : 'body'}
+        mono={mono}
+        color="secondary"
+        align="right"
+        numberOfLines={2}
+        selectable
+      >
+        {primary}
+      </Text>
+      {secondary ? (
+        <Text variant="caption1" color="secondary" align="right" tabular numberOfLines={2}>
+          {secondary}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: 16,
+const useStyles = makeStyles(() => ({
+  banner: {
+    marginBottom: space.lg,
   },
-  header: {
-    flexDirection: 'row',
+  hero: {
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: space.xxl,
   },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    flex: 1,
+  name: {
+    marginTop: space.lg,
+    marginBottom: space.xxs,
   },
-  backButton: {
-    margin: 0,
+  primary: {
+    marginTop: space.lg,
+    alignSelf: 'stretch',
   },
-  card: {
-    marginBottom: 16,
+  infoValue: {
+    alignItems: 'flex-end',
+    maxWidth: 230,
+    flexShrink: 1,
   },
-  row: {
-    flexDirection: 'row',
-    marginBottom: 12,
-  },
-  label: {
-    fontWeight: '500',
-    width: 120,
-  },
-  value: {
-    flex: 1,
-  },
-  pathContainer: {
-    marginBottom: 20,
-    padding: 12,
-    backgroundColor: '#f5f5f5',
-    borderRadius: 8,
-  },
-  pathHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  pathValue: {
-    fontFamily: 'monospace',
-    fontSize: 12,
-    color: '#333',
-    lineHeight: 16,
-  },
-  pathActionsContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  pathActionButton: {
-    margin: 0,
-    padding: 4,
-  },
-  actionButtonsContainer: {
-    flexDirection: 'row',
-    marginBottom: 16,
-    gap: 12,
-  },
-  managementButtonsContainer: {
-    flexDirection: 'row',
-    marginTop: 8,
-    gap: 12,
-  },
-  viewerButtonsContainer: {
-    flexDirection: 'row',
-    marginTop: 16,
-    gap: 8,
-  },
-  viewerButton: {
-    backgroundColor: '#9C27B0',
-  },
-  actionButton: {
-    flex: 1,
-    minHeight: 48,
-  },
-  buttonContent: {
-    height: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryButton: {
-    backgroundColor: '#2196F3',
-  },
-  secondaryButton: {
-    borderColor: '#4CAF50',
-    borderWidth: 1,
-  },
-  managementButton: {
-    borderColor: '#FF9800',
-    borderWidth: 1,
-  },
-  deleteButton: {
-    backgroundColor: '#FF5252',
-  },
-  errorText: {
-    color: '#FF5252',
-    marginTop: 8,
-    marginBottom: 8,
-    textAlign: 'center',
-    fontWeight: '500',
-  },
-  modalContainer: {
-    backgroundColor: 'white',
-    padding: 24,
-    margin: 20,
-    borderRadius: 12,
-  },
-  modalTitle: {
-    fontWeight: 'bold',
-    fontSize: 18,
-    marginBottom: 16,
-    textAlign: 'center',
-  },
-  modalInput: {
-    marginBottom: 20,
-  },
-  modalButtonsContainer: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  modalButton: {
-    flex: 1,
-  },
-});
+}));
 
-export default ObjectDetails; 
+export default ObjectDetails;

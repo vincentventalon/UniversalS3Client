@@ -9,6 +9,9 @@
 
 export type FileKind = 'folder' | 'image' | 'video' | 'audio' | 'document' | 'code' | 'archive' | 'other';
 
+/** Named tints for brand-coded tiles (e.g. a storage provider's monogram on the home list). */
+export type Hue = 'orange' | 'red' | 'pink' | 'purple' | 'indigo' | 'blue' | 'teal' | 'green' | 'gray';
+
 export interface TintPair {
   /** Glyph / text colour. */
   fg: string;
@@ -101,6 +104,8 @@ export interface ColorTokens {
 
   /** Tints per file kind: glyph colour + soft tile background. */
   fileKind: Record<FileKind, TintPair>;
+  /** Tints by hue: fg reaches 4.5:1 on its own bg over `surface`. For brand-coded tiles, never for status. */
+  hues: Record<Hue, TintPair>;
   /** Syntax colours for the JSON / YAML / text viewers (AA on bgBase and surface). */
   syntax: SyntaxColors;
 }
@@ -160,6 +165,17 @@ export const lightColors: ColorTokens = {
     code: { fg: '#2B8A3E', bg: 'rgba(43,138,62,0.12)' },
     archive: { fg: '#9C6500', bg: 'rgba(156,101,0,0.13)' },
     other: { fg: '#6C6C70', bg: 'rgba(118,118,128,0.14)' },
+  },
+  hues: {
+    orange: { fg: '#B54800', bg: 'rgba(181,72,0,0.12)' },
+    red: { fg: '#C41E2A', bg: 'rgba(196,30,42,0.12)' },
+    pink: { fg: '#C2255C', bg: 'rgba(194,37,92,0.12)' },
+    purple: { fg: '#7048E8', bg: 'rgba(112,72,232,0.12)' },
+    indigo: { fg: '#3B49DF', bg: 'rgba(59,73,223,0.12)' },
+    blue: { fg: '#0064D2', bg: 'rgba(0,100,210,0.12)' },
+    teal: { fg: '#0B7285', bg: 'rgba(11,114,133,0.12)' },
+    green: { fg: '#24793A', bg: 'rgba(36,121,58,0.12)' },
+    gray: { fg: '#636366', bg: 'rgba(99,99,102,0.12)' },
   },
   syntax: {
     key: '#0B5A8F',
@@ -226,6 +242,17 @@ export const darkColors: ColorTokens = {
     code: { fg: '#5FD37A', bg: 'rgba(95,211,122,0.16)' },
     archive: { fg: '#E8B04A', bg: 'rgba(232,176,74,0.18)' },
     other: { fg: '#AEAEB2', bg: 'rgba(118,118,128,0.24)' },
+  },
+  hues: {
+    orange: { fg: '#FF9F5A', bg: 'rgba(255,159,90,0.18)' },
+    red: { fg: '#FF6961', bg: 'rgba(255,105,97,0.18)' },
+    pink: { fg: '#FF6B9A', bg: 'rgba(255,107,154,0.18)' },
+    purple: { fg: '#A992FF', bg: 'rgba(169,146,255,0.18)' },
+    indigo: { fg: '#8C9EFF', bg: 'rgba(140,158,255,0.18)' },
+    blue: { fg: '#5AB0FF', bg: 'rgba(90,176,255,0.18)' },
+    teal: { fg: '#4CC9D6', bg: 'rgba(76,201,214,0.18)' },
+    green: { fg: '#5FD37A', bg: 'rgba(95,211,122,0.18)' },
+    gray: { fg: '#AEAEB2', bg: 'rgba(174,174,178,0.18)' },
   },
   syntax: {
     key: '#5DD8FF',

@@ -274,6 +274,8 @@ export interface ProgressBannerProps {
   onCancel?: () => void;
   /** Shown once finished (status success / error). */
   onDismiss?: () => void;
+  /** One follow-up once finished, e.g. { label: 'Retry Failed' } after partial failures. */
+  action?: { label: string; onPress: () => void };
   icon?: IconName;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -287,6 +289,7 @@ export function ProgressBanner({
   status = 'active',
   onCancel,
   onDismiss,
+  action,
   icon,
   style,
   testID,
@@ -311,6 +314,9 @@ export function ProgressBanner({
         </View>
         {status === 'active' && onCancel ? (
           <Button title="Cancel" variant="plain" size="small" onPress={onCancel} />
+        ) : null}
+        {status !== 'active' && action ? (
+          <Button title={action.label} variant="plain" size="small" onPress={action.onPress} />
         ) : null}
         {status !== 'active' && onDismiss ? (
           <IconButton icon="close" size="small" color="secondary" accessibilityLabel="Dismiss" onPress={onDismiss} />

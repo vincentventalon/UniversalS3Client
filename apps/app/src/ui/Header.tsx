@@ -24,6 +24,8 @@ export interface HeaderProps {
   bordered?: boolean;
   /** Accessory under the title: SearchBar, SegmentedControl, Breadcrumbs. */
   children?: ReactNode;
+  /** Truncate a long title in the middle ("report-fi…-v2.pdf"), for file names. Tail on web. */
+  titleMiddleEllipsis?: boolean;
 }
 
 /** Navigation header. Pass it to `<Screen header={…}>`; it aligns with the screen column. */
@@ -37,6 +39,7 @@ export function Header({
   large = false,
   bordered,
   children,
+  titleMiddleEllipsis = false,
 }: HeaderProps) {
   const styles = useStyles();
   const { gutter, maxWidth } = useScreenLayout();
@@ -67,6 +70,7 @@ export function Header({
           right={right}
           title={large ? undefined : title}
           subtitle={large ? undefined : subtitle}
+          titleMiddleEllipsis={titleMiddleEllipsis}
         />
         {large && title ? (
           <View style={[styles.largeBlock, { paddingHorizontal: gutter }]}>

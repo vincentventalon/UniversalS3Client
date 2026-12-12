@@ -9,11 +9,13 @@ export interface BreadcrumbsProps {
   segments: { key: string; label: string }[];
   /** Called with the segment index; never called for the last (current) segment. */
   onPress: (index: number) => void;
+  /** Caps each segment's width (long names get an ellipsis) so one long name can't hide the rest of the path. */
+  maxSegmentWidth?: number;
   style?: StyleProp<ViewStyle>;
 }
 
 /** Horizontal path bar; scrolls to keep the current folder visible. Good under a Header on wide screens. */
-export function Breadcrumbs({ segments, onPress, style }: BreadcrumbsProps) {
+export function Breadcrumbs({ segments, onPress, maxSegmentWidth, style }: BreadcrumbsProps) {
   const ref = useRef<ScrollView>(null);
   return (
     <ScrollView
@@ -40,8 +42,9 @@ export function Breadcrumbs({ segments, onPress, style }: BreadcrumbsProps) {
                 variant="subhead"
                 weight="semibold"
                 numberOfLines={1}
+                ellipsizeMode={maxSegmentWidth ? 'middle' : undefined}
                 accessibilityLabel={`${segment.label}, current folder`}
-                style={{ paddingVertical: space.sm }}
+                style={{ paddingVertical: space.sm, maxWidth: maxSegmentWidth }}
               >
                 {segment.label}
               </Text>
@@ -53,7 +56,13 @@ export function Breadcrumbs({ segments, onPress, style }: BreadcrumbsProps) {
                 hitSlop={{ top: 4, bottom: 4 }}
                 style={({ pressed }) => ({ opacity: pressed ? 0.4 : 1, paddingVertical: space.sm })}
               >
-                <Text variant="subhead" color="accent" numberOfLines={1}>
+                <Text
+                  variant="subhead"
+                  color="accent"
+                  numberOfLines={1}
+                  ellipsizeMode={maxSegmentWidth ? 'middle' : undefined}
+                  style={{ maxWidth: maxSegmentWidth }}
+                >
                   {segment.label}
                 </Text>
               </Pressable>

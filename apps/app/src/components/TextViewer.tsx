@@ -1,250 +1,171 @@
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, View, ScrollView, Alert } from 'react-native';
-import { Card, Text, IconButton, TextInput, Button, ActivityIndicator } from 'react-native-paper';
-import { S3Provider, S3Object } from '../types';
-import { getSignedObjectUrl, uploadFile } from '../services/s3Service';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { S3Object, S3Provider } from '../types';
+import { ActionSheetAction, IconButton, useScreenLayout } from '../ui';
+import { CodeView, CodeViewHandle } from './viewers/CodeView';
+import { formatBytes } from './viewers/format';
+import { RawEditor } from './viewers/RawEditor';
+import { SearchAccessory } from './viewers/SearchAccessory';
+import { expandTabs, findMatches, splitLines } from './viewers/textSearch';
+import type { Language } from './viewers/tokenize';
+import { tokenizerFor } from './viewers/tokenize';
+import { useObjectContent, utf8ByteLength } from './viewers/useObjectContent';
+import { editDisabledReason, useCopy, useEditSession, useMatchCursor } from './viewers/useViewerChrome';
+import { ViewerScaffold } from './viewers/ViewerScaffold';
 
-interface TextViewerProps {
+export interface TextViewerProps {
   provider: S3Provider;
   bucketName: string;
   object: S3Object;
   onBack: () => void;
+  backLabel?: string;
+  /** Called after the file was saved from the editor, with its new size in bytes. */
+  onSaved?: (size: number) => void;
+  /** Syntax colouring of the text (default plain). */
+  language?: Language;
 }
 
-function TextViewer({ provider, bucketName, object, onBack }: TextViewerProps) {
-  const [textContent, setTextContent] = useState<string>('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isEditing, setIsEditing] = useState(false);
-  const [editedContent, setEditedContent] = useState<string>('');
-  const [isSaving, setIsSaving] = useState(false);
+const MATCH_LIMIT = 5000;
+
+/** Plain-text viewer: line numbers, wrap toggle, find with next / previous, copy, edit and save. */
+function TextViewer({ provider, bucketName, object, onBack, backLabel, onSaved, language = 'plain' }: TextViewerProps) {
+  const content = useObjectContent(provider, bucketName, object);
+  const { state } = content;
+  const text = state.status === 'ready' ? state.text : '';
+  const lines = useMemo(() => splitLines(text).map(expandTabs), [text]);
+  const { bottomInset } = useScreenLayout();
+  const copy = useCopy();
+
+  const [wrap, setWrap] = useState(true);
+  const [lineNumbers, setLineNumbers] = useState(true);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const codeRef = useRef<CodeViewHandle>(null);
+  const tokenizer = tokenizerFor(language);
+
+  const matches = useMemo(
+    () => (searching && query ? findMatches(lines, query, MATCH_LIMIT) : []),
+    [lines, query, searching]
+  );
+  const cursor = useMatchCursor(matches.length, matches);
+  const currentMatch = matches[cursor.current];
 
   useEffect(() => {
-    loadTextData();
-  }, []);
+    if (!currentMatch) return;
+    // After a wrap / line-number toggle the rows change: wait for the new layout.
+    const t = setTimeout(() => codeRef.current?.scrollToLine(currentMatch.line, currentMatch.start), 50);
+    return () => clearTimeout(t);
+  }, [currentMatch, wrap, lineNumbers]);
 
-  const loadTextData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  const session = useEditSession({
+    name: object.name,
+    dirty: editing && draft !== text,
+    save: async () => {
+      await content.save(draft);
+      onSaved?.(utf8ByteLength(draft));
+    },
+    onDone: () => setEditing(false),
+  });
 
-      // Get signed URL for the text file
-      const signedUrl = await getSignedObjectUrl(provider, bucketName, object.key);
-      
-      // Fetch the text content
-      const response = await fetch(signedUrl);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-      
-      const content = await response.text();
-      console.log('[TextViewer] fetched bytes:', content.length);
-      setTextContent(content);
-      setEditedContent(content);
-      
-    } catch (err: any) {
-      console.error('Error loading text data:', err);
-      setError(err.message || 'Failed to load text file');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const startEditing = useCallback(() => {
+    setSearching(false);
+    setDraft(text);
+    setEditing(true);
+  }, [text]);
 
-  const handleSave = async () => {
-    try {
-      setIsSaving(true);
-      
-      // Create a temporary file to upload
-      const blob = new Blob([editedContent], { type: 'text/plain' });
-      const tempUrl = URL.createObjectURL(blob);
-      
-      // Upload the modified text
-      await uploadFile(provider, bucketName, object.key, tempUrl);
-      
-      // Update the original data
-      setTextContent(editedContent);
-      setIsEditing(false);
-      
-      Alert.alert('Success', 'Text file has been saved successfully');
-      
-    } catch (err: any) {
-      console.error('Error saving text:', err);
-      Alert.alert('Error', 'Failed to save text file: ' + (err.message || 'Unknown error'));
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  const ready = state.status === 'ready';
+  const editBlocked = ready ? editDisabledReason(state.partial, state.size) : null;
 
-  const handleCancelEdit = () => {
-    setEditedContent(textContent);
-    setIsEditing(false);
-  };
+  const menuActions: ActionSheetAction[] = [
+    {
+      label: wrap ? 'Turn Off Line Wrap' : 'Wrap Long Lines',
+      icon: wrap ? 'wrap-disabled' : 'wrap',
+      onPress: () => setWrap((w) => !w),
+    },
+    {
+      label: lineNumbers ? 'Hide Line Numbers' : 'Show Line Numbers',
+      icon: 'format-list-numbered',
+      onPress: () => setLineNumbers((v) => !v),
+    },
+    { label: 'Copy All Text', icon: 'content-copy', onPress: () => copy(text, 'Text') },
+    {
+      label: 'Edit',
+      icon: 'pencil-outline',
+      disabled: !!editBlocked,
+      onPress: startEditing,
+    },
+  ];
 
-  if (loading) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <IconButton icon="arrow-left" size={24} onPress={onBack} />
-          <Text style={styles.headerTitle}>Text Viewer</Text>
-        </View>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" />
-          <Text style={styles.loadingText}>Loading text file...</Text>
-        </View>
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <IconButton icon="arrow-left" size={24} onPress={onBack} />
-          <Text style={styles.headerTitle}>Text Viewer</Text>
-        </View>
-        <Card style={styles.errorCard}>
-          <Card.Content>
-            <Text style={styles.errorText}>{error}</Text>
-            <Button mode="contained" onPress={loadTextData} style={styles.retryButton}>
-              Retry
-            </Button>
-          </Card.Content>
-        </Card>
-      </View>
-    );
-  }
+  const lineCount = lines.length;
+  const subtitle = ready
+    ? `${state.partial ? 'First ' : ''}${lineCount.toLocaleString()} ${lineCount === 1 ? 'line' : 'lines'} · ${formatBytes(state.size)}`
+    : undefined;
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <IconButton icon="arrow-left" size={24} onPress={onBack} />
-        <Text style={styles.headerTitle}>Text Viewer - {object.name}</Text>
-        <View style={styles.headerActions}>
-          {isEditing ? (
-            <>
-              <Button
-                mode="outlined"
-                onPress={handleCancelEdit}
-                style={styles.actionButton}
-                disabled={isSaving}
-              >
-                Cancel
-              </Button>
-              <Button
-                mode="contained"
-                onPress={handleSave}
-                style={[styles.actionButton, styles.saveButton]}
-                loading={isSaving}
-                disabled={isSaving}
-              >
-                Save
-              </Button>
-            </>
-          ) : (
-            <IconButton
-              icon={isEditing ? "lock-open" : "lock"}
-              size={24}
-              onPress={() => setIsEditing(!isEditing)}
-              style={styles.lockButton}
-            />
-          )}
-        </View>
-      </View>
-
-      <View style={styles.contentCard}>
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-        >
-          {isEditing ? (
-            <TextInput
-              mode="outlined"
-              multiline
-              value={editedContent}
-              onChangeText={setEditedContent}
-              style={styles.textEditor}
-              placeholder="Enter text content..."
-            />
-          ) : (
-            <Text style={styles.textContent} selectable>
-              {textContent}
-            </Text>
-          )}
-        </ScrollView>
-      </View>
-    </View>
+    <ViewerScaffold
+      object={object}
+      content={content}
+      subtitle={subtitle}
+      onBack={onBack}
+      backLabel={backLabel}
+      isEmpty={ready && text.length === 0 && !editing}
+      empty={{
+        icon: 'file-document-outline',
+        title: 'This file is empty',
+        message: `“${object.name}” has no content yet.`,
+        action: editBlocked ? undefined : { label: 'Add Text', icon: 'pencil-outline', onPress: startEditing },
+      }}
+      headerRight={
+        <IconButton
+          icon="magnify"
+          accessibilityLabel={searching ? 'Close Find' : 'Find in File'}
+          selected={searching}
+          onPress={() => {
+            setSearching((v) => !v);
+            setQuery('');
+          }}
+        />
+      }
+      menuActions={menuActions}
+      menuMessage={editBlocked ?? undefined}
+      accessory={
+        searching ? (
+          <SearchAccessory
+            query={query}
+            onChangeQuery={setQuery}
+            onClose={() => setSearching(false)}
+            total={matches.length}
+            current={cursor.current}
+            capped={matches.length >= MATCH_LIMIT}
+            onNext={cursor.next}
+            onPrevious={cursor.previous}
+          />
+        ) : undefined
+      }
+      editing={
+        editing
+          ? { canSave: draft !== text, saving: session.saving, onCancel: session.cancel, onSave: session.commit }
+          : undefined
+      }
+      testID="text-viewer"
+    >
+      {editing ? (
+        <RawEditor value={draft} onChangeText={setDraft} accessibilityLabel={`Contents of ${object.name}`} />
+      ) : (
+        <CodeView
+          ref={codeRef}
+          lines={lines}
+          tokenizer={tokenizer}
+          wrap={wrap}
+          lineNumbers={lineNumbers}
+          matches={matches}
+          currentMatch={cursor.current}
+          bottomInset={bottomInset}
+        />
+      )}
+    </ViewerScaffold>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: 16,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    flex: 1,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  lockButton: {
-    margin: 0,
-  },
-  actionButton: {
-    marginLeft: 8,
-  },
-  saveButton: {
-    backgroundColor: '#4CAF50',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    marginTop: 16,
-    opacity: 0.7,
-  },
-  errorCard: {
-    marginTop: 16,
-  },
-  errorText: {
-    color: '#FF5252',
-    marginBottom: 16,
-    textAlign: 'center',
-  },
-  retryButton: {
-    alignSelf: 'center',
-  },
-  contentCard: {
-    flex: 1,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    padding: 16,
-  },
-  textEditor: {
-    flex: 1,
-    fontFamily: 'monospace',
-    fontSize: 14,
-    minHeight: 400,
-  },
-  textContent: {
-    fontFamily: 'monospace',
-    fontSize: 14,
-    lineHeight: 20,
-  },
-});
 
 export default TextViewer;

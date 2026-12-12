@@ -14,6 +14,17 @@ function generateSimpleId(): string {
 }
 
 /**
+ * Build the x-amz-copy-source value. HTTP headers cannot carry non-ASCII characters, so a key
+ * with accents, dashes like "—" or emoji made every copy/rename fail. Such keys are URL-encoded
+ * (slashes kept), as S3 expects. Plain ASCII keys are sent as before, on purpose: that path is
+ * the one already proven against every provider.
+ */
+export function buildCopySource(bucketName: string, key: string): string {
+  if (!/[^\x20-\x7E]/.test(key)) return `${bucketName}/${key}`;
+  return `${bucketName}/${key.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+/**
  * Create an S3 client compatible with all S3-compatible providers
  */
 function createS3Client(provider: S3Provider): S3Client {
@@ -435,7 +446,7 @@ export async function copyFolder(
         // Copy the file using S3 copy operation
         const copyCommand = new CopyObjectCommand({
           Bucket: bucketName,
-          CopySource: `${bucketName}/${object.key}`,
+          CopySource: buildCopySource(bucketName, object.key),
           Key: targetKey,
         });
         
@@ -511,7 +522,7 @@ export async function copyFile(
     
     const copyCommand = new CopyObjectCommand({
       Bucket: bucketName,
-      CopySource: `${bucketName}/${sourceKey}`,
+      CopySource: buildCopySource(bucketName, sourceKey),
       Key: targetKey,
     });
     

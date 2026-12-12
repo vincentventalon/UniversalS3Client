@@ -418,6 +418,9 @@ export function PromptDialog({
         keyboardType={keyboardType}
         returnKeyType="done"
         onSubmitEditing={submit}
+        // Keep focus on Return: a rejected onSubmit shows its error with the keyboard still up.
+        blurOnSubmit={false}
+        submitBehavior="submit"
         selection={selection}
         onSelectionChange={() => {
           if (selection) setSelection(undefined);

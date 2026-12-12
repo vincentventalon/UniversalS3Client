@@ -1,212 +1,148 @@
 import React from 'react';
-import { StyleSheet, View, ScrollView, Linking, Alert } from 'react-native';
-import { Text, Button, Appbar, Card, Divider } from 'react-native-paper';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image, Linking, View } from 'react-native';
+import {
+  continuousCorners,
+  Header,
+  Icon,
+  makeStyles,
+  radius,
+  Row,
+  Screen,
+  Section,
+  space,
+  Text,
+  useToast,
+} from '../ui';
+
+const LINKS = {
+  review: 'https://apps.apple.com/app/id6747045182?action=write-review',
+  issues: 'https://github.com/vincentventalon/UniversalS3Client/issues',
+  github: 'https://github.com/vincentventalon/UniversalS3Client',
+  x: 'https://x.com/10x_vibecoding',
+  privacy: 'https://universals3client.com/privacy',
+} as const;
 
 interface SettingsProps {
   onBack: () => void;
+  /** `expo.version` from app.json. */
   appVersion: string;
+  /** Saved connections, for the "Remove All" row (hidden at 0). */
+  connectionCount?: number;
+  /** Asks for confirmation, then removes every saved connection. */
+  onRemoveAll?: () => void;
 }
 
-export default function Settings({ onBack, appVersion }: SettingsProps) {
-  const insets = useSafeAreaInsets();
-  
-  const handleOpenURL = (url: string, serviceName: string) => {
-    Linking.canOpenURL(url)
-      .then((supported) => {
-        if (supported) {
-          Linking.openURL(url);
-        } else {
-          Alert.alert(
-            'Unable to open link',
-            `Could not open ${serviceName}. Please visit manually.`,
-            [{ text: 'OK' }]
-          );
-        }
-      })
-      .catch((err) => {
-        console.error(`Error opening ${serviceName} link:`, err);
-        Alert.alert(
-          'Error',
-          `Failed to open ${serviceName} link.`,
-          [{ text: 'OK' }]
-        );
-      });
+export default function Settings({ onBack, appVersion, connectionCount = 0, onRemoveAll }: SettingsProps) {
+  const styles = useStyles();
+  const toast = useToast();
+
+  const open = (url: string, name: string) => {
+    Linking.openURL(url).catch(() => toast.error(`Couldn't open ${name}.`));
   };
 
-  const handleGitHubPress = () => {
-    handleOpenURL('https://github.com/vincentventalon/UniversalS3Client', 'GitHub');
-  };
-
-  const handleTwitterPress = () => {
-    handleOpenURL('https://x.com/10x_vibecoding?s=21', 'Twitter');
-  };
-
-  const handleReviewPress = () => {
-    handleOpenURL(
-      'https://apps.apple.com/mt/app/universal-s3-client/id6747045182?action=write-review',
-      'App Store Review'
-    );
-  };
+  const external = <Icon name="open-in-new" size={18} color="tertiary" />;
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      <Appbar.Header style={styles.header}>
-        <Appbar.Content title="Settings" />
-        <Appbar.Action 
-          icon="check" 
-          onPress={onBack}
-          accessibilityLabel="Done"
+    <Screen header={<Header title="Settings" onBack={onBack} backLabel="Buckets" />} scroll>
+      <View style={styles.hero}>
+        <Image
+          source={require('../../assets/aws_buckets3.png')}
+          style={styles.icon}
+          accessibilityIgnoresInvertColors
+          aria-hidden
         />
-      </Appbar.Header>
-      
-      <ScrollView style={styles.content} contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>About the Developer</Text>
-          <Text style={styles.description}>
-            Hi, I{"'"}m Vincent! I built this app to help developers and power users manage their S3 storage efficiently.{' '}
-            This is a passion project that I maintain in my free time.
-          </Text>
-          
-          <Button
-            mode="outlined"
-            onPress={handleTwitterPress}
-            style={styles.button}
-            contentStyle={styles.buttonContent}
-            icon="twitter"
-          >
-            Follow me on Twitter/X
-          </Button>
-        </View>
+        <Text variant="title3" align="center" accessibilityRole="header">
+          Universal S3 Client
+        </Text>
+        <Text variant="subhead" color="secondary" align="center" style={styles.tagline}>
+          Free and open source. No ads, no tracking.
+        </Text>
+      </View>
 
-        <Card style={styles.card}>
-          <Card.Content>
-            <Text style={styles.cardTitle}>🎉 Free & Open Source</Text>
-            <Text style={styles.description}>
-              This app is completely free and open source! No ads, no tracking, no premium features. 
-              I believe in creating useful tools for the developer community.
-            </Text>
-            <Button
-              mode="contained"
-              onPress={handleReviewPress}
-              style={styles.primaryButton}
-              contentStyle={styles.buttonContent}
-              icon="star"
-            >
-              Leave a 5⭐ Review - It helps a lot!
-            </Button>
-          </Card.Content>
-        </Card>
+      <Section footer="A review helps other people find the app. Thank you!">
+        <Row
+          title="Rate on the App Store"
+          icon="star-outline"
+          iconTone="warning"
+          trailing={external}
+          onPress={() => open(LINKS.review, 'the App Store')}
+        />
+      </Section>
 
-        <Divider style={styles.divider} />
+      <Section
+        title="Feedback"
+        footer="Found a bug or have an idea? Open an issue on GitHub. Pull requests are welcome too."
+      >
+        <Row
+          title="Report a Bug or Idea"
+          icon="bug-outline"
+          trailing={external}
+          onPress={() => open(LINKS.issues, 'GitHub')}
+        />
+        <Row
+          title="Source Code on GitHub"
+          icon="github"
+          iconTone="neutral"
+          trailing={external}
+          onPress={() => open(LINKS.github, 'GitHub')}
+        />
+        <Row
+          title="Follow on X"
+          subtitle="@10x_vibecoding"
+          icon="twitter"
+          iconTone="neutral"
+          trailing={external}
+          onPress={() => open(LINKS.x, 'X')}
+        />
+      </Section>
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Source Code & Feedback</Text>
-          <Button
-            mode="contained"
-            onPress={handleGitHubPress}
-            style={styles.githubButton}
-            contentStyle={styles.buttonContent}
-            icon="github"
-          >
-            View Source Code on GitHub
-          </Button>
-          
-          <Text style={styles.contributionText}>
-            Found a bug or have a feature request? Open an issue on GitHub. Pull requests are welcome!
-          </Text>
-        </View>
+      <Section
+        title="About"
+        footer="Hi, I'm Vincent! I built this app to help developers and power users manage their S3 storage. It's a passion project I maintain in my free time."
+      >
+        <Row title="Version" value={appVersion} icon="information-outline" iconTone="neutral" />
+        <Row
+          title="Privacy Policy"
+          icon="shield-lock-outline"
+          iconTone="neutral"
+          trailing={external}
+          onPress={() => open(LINKS.privacy, 'the privacy policy')}
+        />
+      </Section>
 
-        <View style={styles.spacer} />
-        
-        <Text style={styles.versionText}>v{appVersion}</Text>
-      </ScrollView>
-    </View>
+      {connectionCount > 0 && onRemoveAll ? (
+        <Section
+          title="Data"
+          footer={`Removes the ${
+            connectionCount === 1 ? 'saved connection' : `${connectionCount} saved connections`
+          } and their keys from this device. Your buckets and files aren't affected.`}
+        >
+          <Row
+            title={connectionCount === 1 ? 'Remove Saved Bucket' : 'Remove All Buckets'}
+            icon="delete-sweep-outline"
+            destructive
+            onPress={onRemoveAll}
+          />
+        </Section>
+      ) : null}
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f8f8f8',
+const useStyles = makeStyles(() => ({
+  hero: {
+    alignItems: 'center',
+    paddingTop: space.sm,
+    paddingBottom: space.xxl,
   },
-  header: {
-    backgroundColor: '#f8f8f8',
-    elevation: 0,
-    shadowOpacity: 0,
-    borderBottomWidth: 0,
-    height: 56,
-    justifyContent: 'center',
+  icon: {
+    width: 72,
+    height: 72,
+    borderRadius: radius.xl,
+    marginBottom: space.md,
+    ...continuousCorners,
   },
-  content: {
-    flex: 1,
-    backgroundColor: '#f8f8f8',
+  tagline: {
+    marginTop: space.xxs,
   },
-  contentContainer: {
-    flexGrow: 1,
-    padding: 16,
-    paddingTop: 0,
-  },
-  card: {
-    marginBottom: 24,
-    elevation: 2,
-  },
-  cardTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 12,
-    color: '#2E7D32',
-    textAlign: 'center',
-  },
-  description: {
-    fontSize: 16,
-    lineHeight: 24,
-    color: '#333',
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  primaryButton: {
-    marginTop: 8,
-    backgroundColor: '#FF6B35',
-  },
-  buttonContent: {
-    paddingVertical: 8,
-  },
-  section: {
-    marginBottom: 32,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 12,
-    color: '#333',
-  },
-  button: {
-    marginBottom: 8,
-  },
-  divider: {
-    marginVertical: 16,
-  },
-  githubButton: {
-    marginBottom: 16,
-    backgroundColor: '#24292e',
-  },
-  contributionText: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: '#666',
-    textAlign: 'center',
-    fontStyle: 'italic',
-  },
-  spacer: {
-    flex: 1,
-    minHeight: 40,
-  },
-  versionText: {
-    fontSize: 12,
-    color: '#999',
-    textAlign: 'center',
-    marginTop: 'auto',
-    paddingBottom: 16,
-  },
-});
+}));

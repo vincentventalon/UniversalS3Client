@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { ReactNode, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleProp, View, ViewStyle } from 'react-native';
 import { continuousCorners, makeStyles, radius, space, useAppTheme } from '../theme';
 import { HeaderButton } from './Button';
@@ -16,6 +16,8 @@ export interface SelectOption<T extends string = string> {
   /** Second line in the option list (e.g. a region's city). */
   description?: string;
   icon?: IconName;
+  /** Custom leading node in the option list (e.g. a brand tile). Takes precedence over `icon`. */
+  leading?: ReactNode;
   disabled?: boolean;
 }
 
@@ -79,6 +81,7 @@ export function OptionSheet<T extends string>({
       title={option.label}
       subtitle={option.description}
       icon={option.icon}
+      leading={option.leading}
       disabled={option.disabled}
       accessory={option.value === value ? 'checkmark' : 'none'}
       separator={index > 0}

@@ -1,395 +1,360 @@
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, View, ScrollView, Alert, Dimensions } from 'react-native';
-import { Card, Text, IconButton, TextInput, Button, ActivityIndicator } from 'react-native-paper';
-import { S3Provider, S3Object } from '../types';
-import { getSignedObjectUrl, uploadFile } from '../services/s3Service';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { PixelRatio, View } from 'react-native';
+import type { S3Object, S3Provider } from '../types';
+import {
+  ActionSheetAction,
+  Banner,
+  Button,
+  Card,
+  HeaderButton,
+  IconButton,
+  makeStyles,
+  Sheet,
+  space,
+  Text,
+  TextField,
+  useScreenLayout,
+} from '../ui';
+import { cellKey, CsvTable } from './viewers/CsvTable';
+import {
+  applyCsvEdits,
+  CsvTable as CsvData,
+  filterRows,
+  isNumericColumn,
+  measureColumnWidths,
+  parseCsv,
+  serializeCsv,
+} from './viewers/csv';
+import { formatBytes } from './viewers/format';
+import { SearchAccessory } from './viewers/SearchAccessory';
+import { useObjectContent, utf8ByteLength } from './viewers/useObjectContent';
+import { editDisabledReason, useCopy, useEditSession } from './viewers/useViewerChrome';
+import { ViewerScaffold } from './viewers/ViewerScaffold';
 
-interface CsvViewerProps {
+export interface CsvViewerProps {
   provider: S3Provider;
   bucketName: string;
   object: S3Object;
   onBack: () => void;
+  backLabel?: string;
+  /** Called after the file was saved from the editor, with its new size in bytes. */
+  onSaved?: (size: number) => void;
 }
 
-interface CsvData {
-  headers: string[];
-  rows: string[][];
+const DELIMITER_NAMES: Record<string, string> = {
+  ',': 'Comma-separated',
+  ';': 'Semicolon-separated',
+  '\t': 'Tab-separated',
+  '|': 'Pipe-separated',
+};
+
+const EMPTY_TABLE: CsvData = {
+  headers: [],
+  rows: [],
+  delimiter: ',',
+  lineEnding: '\n',
+  trailingNewline: false,
+  unterminatedQuote: false,
+};
+
+/** Applies pending cell edits to a copy of the table (the parsed table is never mutated). */
+function applyEdits(table: CsvData, edits: Map<string, string>): CsvData {
+  if (edits.size === 0) return table;
+  const headers = table.headers.slice();
+  const rows = table.rows.slice();
+  edits.forEach((value, key) => {
+    const [r, c] = key.split(':').map(Number);
+    if (r < 0) headers[c] = value;
+    else {
+      if (rows[r] === table.rows[r]) rows[r] = table.rows[r].slice();
+      rows[r][c] = value;
+    }
+  });
+  return { ...table, headers, rows };
 }
 
-function CsvViewer({ provider, bucketName, object, onBack }: CsvViewerProps) {
-  const [csvData, setCsvData] = useState<CsvData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isEditing, setIsEditing] = useState(false);
-  const [editedData, setEditedData] = useState<CsvData | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+/** CSV viewer: real table (sticky header, both-way scroll, virtualised), row filter, cell details, cell editing. */
+function CsvViewer({ provider, bucketName, object, onBack, backLabel, onSaved }: CsvViewerProps) {
+  const s = useStyles();
+  const content = useObjectContent(provider, bucketName, object);
+  const { state } = content;
+  const ready = state.status === 'ready';
+  const text = ready ? state.text : '';
+  const { bottomInset } = useScreenLayout();
+  const copy = useCopy();
 
-  useEffect(() => {
-    loadCsvData();
-  }, []);
+  const table = useMemo(() => (ready ? parseCsv(text) : EMPTY_TABLE), [ready, text]);
+  const fontScale = Math.min(PixelRatio.getFontScale(), 2);
+  const widths = useMemo(
+    () =>
+      measureColumnWidths(table.headers, table.rows, {
+        charWidth: 8.8 * fontScale,
+        headerCharWidth: 7.8 * fontScale,
+        max: 280 * Math.min(fontScale, 1.4),
+      }),
+    [table, fontScale]
+  );
+  const numeric = useMemo(() => table.headers.map((_, c) => isNumericColumn(table.rows, c)), [table]);
 
-  const loadCsvData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const [edits, setEdits] = useState<Map<string, string>>(() => new Map());
+  const [editing, setEditing] = useState(false);
+  const display = useMemo(() => applyEdits(table, edits), [table, edits]);
+  const visible = useMemo(() => filterRows(display.rows, searching ? query : ''), [display.rows, searching, query]);
 
-      // Get signed URL for the CSV file
-      const signedUrl = await getSignedObjectUrl(provider, bucketName, object.key);
-      
-      // Fetch the CSV content
-      const response = await fetch(signedUrl);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-      
-      const csvText = await response.text();
-      console.log('[CsvViewer] fetched bytes:', csvText.length);
-      const parsedData = parseCsv(csvText);
-      setCsvData(parsedData);
-      setEditedData(parsedData);
-      
-    } catch (err: any) {
-      console.error('Error loading CSV data:', err);
-      setError(err.message || 'Failed to load CSV file');
-    } finally {
-      setLoading(false);
-    }
+  // Cell sheet
+  const [cell, setCell] = useState<{ row: number; col: number } | null>(null);
+  const [cellOpen, setCellOpen] = useState(false);
+  const [cellDraft, setCellDraft] = useState('');
+  // Copy once the sheet is gone: toasts are drawn under open modals.
+  const afterSheet = useRef<(() => void) | null>(null);
+  const cellValue = (row: number, col: number) =>
+    edits.get(cellKey(row, col)) ?? (row < 0 ? table.headers[col] : (table.rows[row]?.[col] ?? ''));
+  const openCell = useCallback(
+    (row: number, col: number) => {
+      setCell({ row, col });
+      setCellDraft(edits.get(cellKey(row, col)) ?? (row < 0 ? table.headers[col] : (table.rows[row]?.[col] ?? '')));
+      setCellOpen(true);
+    },
+    [edits, table]
+  );
+  const commitCell = () => {
+    if (!cell) return;
+    const original = cell.row < 0 ? table.headers[cell.col] : (table.rows[cell.row]?.[cell.col] ?? '');
+    setEdits((prev) => {
+      const next = new Map(prev);
+      if (cellDraft === original) next.delete(cellKey(cell.row, cell.col));
+      else next.set(cellKey(cell.row, cell.col), cellDraft);
+      return next;
+    });
+    setCellOpen(false);
   };
 
-  const parseCsv = (csvText: string): CsvData => {
-    const lines = csvText.trim().split('\n');
-    if (lines.length === 0) {
-      return { headers: [], rows: [] };
-    }
+  const session = useEditSession({
+    name: object.name,
+    dirty: editing && edits.size > 0,
+    save: async () => {
+      const out = applyCsvEdits(table, edits);
+      await content.save(out);
+      onSaved?.(utf8ByteLength(out));
+    },
+    onDone: () => {
+      setEditing(false);
+      setEdits(new Map());
+    },
+  });
+  const editBlocked = ready ? editDisabledReason(state.partial, state.size) : null;
 
-    // Parse CSV with basic comma separation (could be enhanced for quoted fields)
-    const parseRow = (row: string): string[] => {
-      // Simple CSV parsing - handles basic comma separation
-      // For production, consider using a proper CSV parsing library
-      const result: string[] = [];
-      let current = '';
-      let inQuotes = false;
-      
-      for (let i = 0; i < row.length; i++) {
-        const char = row[i];
-        
-        if (char === '"') {
-          inQuotes = !inQuotes;
-        } else if (char === ',' && !inQuotes) {
-          result.push(current.trim());
-          current = '';
-        } else {
-          current += char;
-        }
-      }
-      
-      result.push(current.trim());
-      return result.map(cell => cell.replace(/^"|"$/g, '')); // Remove surrounding quotes
-    };
+  const columnName = (col: number) => display.headers[col] || `Column ${col + 1}`;
+  const rowAsCsv = (row: number) =>
+    serializeCsv({ ...display, headers: display.headers, rows: [display.rows[row]], trailingNewline: false })
+      .split(display.lineEnding)
+      .slice(1)
+      .join(display.lineEnding);
 
-    const headers = parseRow(lines[0]);
-    const rows = lines.slice(1).map(line => parseRow(line));
+  const menuActions: ActionSheetAction[] = [
+    { label: 'Copy CSV', icon: 'content-copy', onPress: () => copy(text, 'CSV') },
+    {
+      label: 'Edit Cells',
+      icon: 'pencil-outline',
+      disabled: !!editBlocked,
+      onPress: () => {
+        setSearching(false);
+        setEditing(true);
+      },
+    },
+  ];
 
-    return { headers, rows };
-  };
+  const filtered = searching && query.trim().length > 0;
+  const rowWord = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'row' : 'rows'}`;
+  let subtitle: string | undefined;
+  if (ready) {
+    subtitle = editing
+      ? edits.size === 0
+        ? 'Tap a cell to change it'
+        : `${edits.size} ${edits.size === 1 ? 'change' : 'changes'}`
+      : `${rowWord(table.rows.length)} · ${table.headers.length} ${table.headers.length === 1 ? 'column' : 'columns'}`;
+  }
 
-  const csvToString = (data: CsvData): string => {
-    const escapeCell = (cell: string): string => {
-      // Escape cells that contain commas, quotes, or newlines
-      if (cell.includes(',') || cell.includes('"') || cell.includes('\n')) {
-        return `"${cell.replace(/"/g, '""')}"`;
-      }
-      return cell;
-    };
-
-    const headerRow = data.headers.map(escapeCell).join(',');
-    const dataRows = data.rows.map(row => row.map(escapeCell).join(',')).join('\n');
-    
-    return headerRow + '\n' + dataRows;
-  };
-
-  const handleCellEdit = (rowIndex: number, colIndex: number, value: string) => {
-    if (!editedData) return;
-    
-    const newData = { ...editedData };
-    if (rowIndex === -1) {
-      // Editing header
-      newData.headers[colIndex] = value;
-    } else {
-      // Editing data cell
-      newData.rows[rowIndex][colIndex] = value;
-    }
-    
-    setEditedData(newData);
-  };
-
-  const handleSave = async () => {
-    if (!editedData) return;
-    
-    try {
-      setIsSaving(true);
-      
-      // Convert edited data back to CSV string
-      const csvString = csvToString(editedData);
-      
-      // Create a temporary file to upload
-      const blob = new Blob([csvString], { type: 'text/csv' });
-      const tempUrl = URL.createObjectURL(blob);
-      
-      // Upload the modified CSV
-      await uploadFile(provider, bucketName, object.key, tempUrl);
-      
-      // Update the original data
-      setCsvData(editedData);
-      setIsEditing(false);
-      
-      Alert.alert('Success', 'CSV file has been saved successfully');
-      
-    } catch (err: any) {
-      console.error('Error saving CSV:', err);
-      Alert.alert('Error', 'Failed to save CSV file: ' + (err.message || 'Unknown error'));
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleCancelEdit = () => {
-    setEditedData(csvData);
-    setIsEditing(false);
-  };
-
-  const renderTable = () => {
-    const data = isEditing ? editedData : csvData;
-    if (!data || data.headers.length === 0) {
-      return (
-        <Text style={styles.noDataText}>No data to display</Text>
-      );
-    }
-
-    const screenWidth = Dimensions.get('window').width;
-    const minColumnWidth = Math.max(100, (screenWidth - 40) / Math.max(data.headers.length, 1));
-
-    return (
-      <ScrollView horizontal showsHorizontalScrollIndicator={true}>
-        <View>
-          {/* Header Row */}
-          <View style={styles.tableRow}>
-            {data.headers.map((header, colIndex) => (
-              <View key={colIndex} style={[styles.tableCell, styles.headerCell, { minWidth: minColumnWidth }]}>
-                {isEditing ? (
-                  <TextInput
-                    value={header}
-                    onChangeText={(text) => handleCellEdit(-1, colIndex, text)}
-                    style={styles.cellInput}
-                    dense
-                    multiline
-                  />
-                ) : (
-                  <Text style={styles.headerText}>{header}</Text>
-                )}
-              </View>
-            ))}
-          </View>
-          
-          {/* Data Rows */}
-          {data.rows.map((row, rowIndex) => (
-            <View key={rowIndex} style={styles.tableRow}>
-              {row.map((cell, colIndex) => (
-                <View key={colIndex} style={[styles.tableCell, styles.dataCell, { minWidth: minColumnWidth }]}>
-                  {isEditing ? (
-                    <TextInput
-                      value={cell}
-                      onChangeText={(text) => handleCellEdit(rowIndex, colIndex, text)}
-                      style={styles.cellInput}
-                      dense
-                      multiline
-                    />
-                  ) : (
-                    <Text style={styles.cellText}>{cell}</Text>
-                  )}
-                </View>
-              ))}
-            </View>
-          ))}
-        </View>
-      </ScrollView>
-    );
-  };
-
-  if (loading) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <IconButton icon="arrow-left" size={24} onPress={onBack} />
-          <Text style={styles.headerTitle}>CSV Viewer</Text>
-        </View>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" />
-          <Text style={styles.loadingText}>Loading CSV file...</Text>
-        </View>
-      </View>
+  let banner: React.ReactNode = null;
+  if (ready && table.unterminatedQuote && !state.partial) {
+    banner = (
+      <Banner
+        variant="bar"
+        tone="warning"
+        message="A quoted field is never closed, so the last rows may be merged into one cell."
+      />
     );
   }
 
-  if (error) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <IconButton icon="arrow-left" size={24} onPress={onBack} />
-          <Text style={styles.headerTitle}>CSV Viewer</Text>
-        </View>
-        <Card style={styles.errorCard}>
-          <Card.Content>
-            <Text style={styles.errorText}>{error}</Text>
-            <Button mode="contained" onPress={loadCsvData} style={styles.retryButton}>
-              Retry
-            </Button>
-          </Card.Content>
-        </Card>
-      </View>
-    );
-  }
+  const cellTitle = cell ? (cell.row < 0 ? 'Column Name' : columnName(cell.col)) : '';
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <IconButton icon="arrow-left" size={24} onPress={onBack} />
-        <Text style={styles.headerTitle}>CSV Viewer - {object.name}</Text>
-        <View style={styles.headerActions}>
-          {isEditing ? (
-            <>
-              <Button
-                mode="outlined"
-                onPress={handleCancelEdit}
-                style={styles.actionButton}
-                disabled={isSaving}
-              >
-                Cancel
-              </Button>
-              <Button
-                mode="contained"
-                onPress={handleSave}
-                style={[styles.actionButton, styles.saveButton]}
-                loading={isSaving}
-                disabled={isSaving}
-              >
-                Save
-              </Button>
-            </>
+    <ViewerScaffold
+      object={object}
+      content={content}
+      subtitle={subtitle}
+      onBack={onBack}
+      backLabel={backLabel}
+      isEmpty={ready && table.headers.length === 0}
+      empty={{
+        icon: 'table-off',
+        title: 'This CSV file is empty',
+        message: `“${object.name}” has no rows or columns${state.status === 'ready' && state.size > 0 ? ' (only blank lines)' : ''}.`,
+      }}
+      headerRight={
+        <IconButton
+          icon="magnify"
+          accessibilityLabel={searching ? 'Close Filter' : 'Filter Rows'}
+          selected={searching}
+          onPress={() => {
+            setSearching((v) => !v);
+            setQuery('');
+          }}
+        />
+      }
+      menuActions={menuActions}
+      menuMessage={[DELIMITER_NAMES[table.delimiter], ready ? formatBytes(state.size) : null, editBlocked]
+        .filter(Boolean)
+        .join(' · ')}
+      accessory={
+        searching && !editing ? (
+          <SearchAccessory
+            query={query}
+            onChangeQuery={setQuery}
+            onClose={() => setSearching(false)}
+            total={visible.length}
+            placeholder="Filter rows"
+            filterLabel={filtered ? `${visible.length.toLocaleString()} of ${rowWord(table.rows.length)}` : undefined}
+          />
+        ) : undefined
+      }
+      banner={banner}
+      editing={
+        editing
+          ? {
+              subtitle,
+              canSave: edits.size > 0,
+              saving: session.saving,
+              onCancel: session.cancel,
+              onSave: session.commit,
+            }
+          : undefined
+      }
+      testID="csv-viewer"
+    >
+      <CsvTable
+        headers={table.headers}
+        rows={table.rows}
+        visible={visible}
+        widths={widths}
+        numeric={numeric}
+        query={filtered ? query : ''}
+        edits={edits}
+        onCellPress={openCell}
+        bottomInset={bottomInset}
+        emptyMessage={
+          table.rows.length === 0
+            ? 'There are no rows under the header.'
+            : filtered
+              ? `No rows contain “${query.trim()}”.`
+              : undefined
+        }
+      />
+      <Sheet
+        visible={cellOpen}
+        onDismiss={() => setCellOpen(false)}
+        onClosed={() => {
+          const run = afterSheet.current;
+          afterSheet.current = null;
+          run?.();
+        }}
+        title={cellTitle}
+        headerLeft={editing ? <HeaderButton title="Cancel" onPress={() => setCellOpen(false)} /> : undefined}
+        headerRight={
+          editing ? (
+            <HeaderButton title="Done" emphasized onPress={commitCell} />
           ) : (
-            <IconButton
-              icon={isEditing ? "lock-open" : "lock"}
-              size={24}
-              onPress={() => setIsEditing(!isEditing)}
-              style={styles.lockButton}
+            <HeaderButton title="Done" emphasized onPress={() => setCellOpen(false)} />
+          )
+        }
+        footer={
+          !editing && cell ? (
+            <View style={s.footer}>
+              <Button
+                title="Copy Value"
+                icon="content-copy"
+                variant="secondary"
+                style={s.flex}
+                onPress={() => {
+                  const text = cellValue(cell.row, cell.col);
+                  afterSheet.current = () => copy(text, 'Value');
+                  setCellOpen(false);
+                }}
+              />
+              {cell.row >= 0 ? (
+                <Button
+                  title="Copy Row"
+                  icon="table-row"
+                  variant="secondary"
+                  style={s.flex}
+                  onPress={() => {
+                    const text = rowAsCsv(cell.row);
+                    afterSheet.current = () => copy(text, 'Row');
+                    setCellOpen(false);
+                  }}
+                />
+              ) : null}
+            </View>
+          ) : undefined
+        }
+      >
+        {cell ? (
+          editing ? (
+            <TextField
+              value={cellDraft}
+              onChangeText={setCellDraft}
+              label={cell.row < 0 ? `Column ${cell.col + 1}` : `Row ${cell.row + 1}`}
+              multiline
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              clearable
+              helper={cell.row < 0 ? 'The name in the header row.' : `Column “${columnName(cell.col)}”.`}
             />
-          )}
-        </View>
-      </View>
-
-      <View style={styles.tableCard}>
-        <ScrollView
-          style={styles.tableScrollView}
-          contentContainerStyle={styles.tableScrollContent}
-        >
-          {renderTable()}
-        </ScrollView>
-      </View>
-    </View>
+          ) : (
+            <>
+              <Text variant="footnote" color="secondary" style={s.caption}>
+                {cell.row < 0
+                  ? `Column ${cell.col + 1} of ${display.headers.length}`
+                  : `Row ${cell.row + 1} of ${display.rows.length}`}
+              </Text>
+              <Card>
+                <Text variant="body" selectable color={cellValue(cell.row, cell.col) ? 'primary' : 'secondary'}>
+                  {cellValue(cell.row, cell.col) || 'Empty cell'}
+                </Text>
+              </Card>
+            </>
+          )
+        ) : null}
+      </Sheet>
+    </ViewerScaffold>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: 16,
-  },
-  header: {
+const useStyles = makeStyles(() => ({
+  footer: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
+    gap: space.md,
   },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
+  flex: {
     flex: 1,
   },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  caption: {
+    paddingHorizontal: space.lg,
+    marginBottom: space.xs + 2,
   },
-  lockButton: {
-    margin: 0,
-  },
-  actionButton: {
-    marginLeft: 8,
-  },
-  saveButton: {
-    backgroundColor: '#4CAF50',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    marginTop: 16,
-    opacity: 0.7,
-  },
-  errorCard: {
-    marginTop: 16,
-  },
-  errorText: {
-    color: '#FF5252',
-    marginBottom: 16,
-    textAlign: 'center',
-  },
-  retryButton: {
-    alignSelf: 'center',
-  },
-  tableCard: {
-    flex: 1,
-  },
-  tableScrollView: {
-    flex: 1,
-  },
-  tableScrollContent: {
-    flexGrow: 1,
-  },
-  tableRow: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e0e0e0',
-  },
-  tableCell: {
-    padding: 8,
-    borderRightWidth: 1,
-    borderRightColor: '#e0e0e0',
-    justifyContent: 'center',
-  },
-  headerCell: {
-    backgroundColor: '#f5f5f5',
-  },
-  dataCell: {
-    backgroundColor: '#ffffff',
-  },
-  headerText: {
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
-  cellText: {
-    fontSize: 14,
-  },
-  cellInput: {
-    fontSize: 14,
-    minHeight: 40,
-    backgroundColor: 'transparent',
-  },
-  noDataText: {
-    textAlign: 'center',
-    padding: 32,
-    opacity: 0.7,
-  },
-});
+}));
 
 export default CsvViewer;

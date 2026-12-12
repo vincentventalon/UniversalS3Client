@@ -16,12 +16,15 @@ export function BarLayout({
   title,
   subtitle,
   minHeight = layout.headerHeight,
+  titleMiddleEllipsis = false,
 }: {
   left?: ReactNode;
   right?: ReactNode;
   title?: string;
   subtitle?: string;
   minHeight?: number;
+  /** Truncate the title in the middle (file names keep their extension). Tail on web. */
+  titleMiddleEllipsis?: boolean;
 }) {
   const [leftWidth, setLeftWidth] = useState(ESTIMATED_SIDE);
   const [rightWidth, setRightWidth] = useState(ESTIMATED_SIDE);
@@ -43,6 +46,7 @@ export function BarLayout({
           <Text
             variant="headline"
             numberOfLines={1}
+            ellipsizeMode={titleMiddleEllipsis ? 'middle' : 'tail'}
             align="center"
             accessibilityRole="header"
             maxFontSizeMultiplier={1.4}

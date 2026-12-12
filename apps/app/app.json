@@ -5,7 +5,7 @@
     "version": "26.5.1",
     "orientation": "portrait",
     "icon": "./assets/aws_buckets3.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/aws_buckets3.png",

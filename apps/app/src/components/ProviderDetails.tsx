@@ -1,1456 +1,682 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { StyleSheet, View, FlatList, RefreshControl, TouchableOpacity, Alert, Linking } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
-import { 
-  Card, 
-  Text, 
-  IconButton, 
-  ActivityIndicator, 
-  Button,
-  List,
-  Portal,
-  Modal,
-  FAB,
-  TextInput,
-  Menu,
-  ProgressBar,
-  Checkbox
-} from 'react-native-paper';
-import { S3Provider, S3Object } from '../types';
-import { listBucketObjects, getObjectUrl, createEmptyObject, uploadFile, deleteObject, deleteFolder, copyFolder, renameFolder, copyFile, renameFile, copyFileCrossBucket, copyFolderCrossBucket } from '../services/s3Service';
-import { useClipboard } from '../context/ClipboardContext';
-import * as DocumentPicker from 'expo-document-picker';
-import * as ImagePicker from 'expo-image-picker';
-import ObjectDetails from './ObjectDetails';
-import ProviderForm from './ProviderForm';
-import { ImageThumbnail } from './ImageThumbnail';
-import { isImageFile } from '../utils/fileUtils';
+import NetInfo from '@react-native-community/netinfo';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Platform, StyleSheet, View } from 'react-native';
+import { clipboardItems, useClipboard } from '../context/ClipboardContext';
+import { extractBucketName } from '../services/s3Service';
+import { S3Object, S3Provider } from '../types';
+import {
+  ActionSheet,
+  ActionSheetAction,
+  Breadcrumbs,
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  Header,
+  HeaderButton,
+  IconButton,
+  OfflineBanner,
+  OptionSheet,
+  PromptDialog,
+  Screen,
+  space,
+  Toolbar,
+  useDialog,
+  useScreenLayout,
+  useToast,
+} from '../ui';
+import { BrowserSkeleton } from './browser/BrowserSkeleton';
+import { useBrowserPrefs } from './browser/browserPrefs';
+import { describeS3Error } from './browser/errors';
+import { FileListView } from './browser/FileListView';
+import { FolderToolbar } from './browser/FolderToolbar';
+import { deleteConfirmation, describeItems, formatBytes, formatLongDate, plural } from './browser/format';
+import { validateName } from './browser/nameValidation';
+import { breadcrumbSegments, folderName, parentPath, pathParts } from './browser/paths';
+import { applyPending } from './browser/pending';
+import { pickDocuments, pickPhotos } from './browser/pickers';
+import { DEFAULT_ASCENDING, describeDirection, filterItems, nextSortOrder, sortItems } from './browser/sortFilter';
+import { clipboardSource, StatusArea } from './browser/StatusArea';
+import type { BrowserItem, SortKey, ViewMode } from './browser/types';
+import { useActivities } from './browser/useActivities';
+import { countFolderFiles, useFileOperations } from './browser/useFileOperations';
+import { useFolderListing } from './browser/useFolderListing';
+import { useSelection } from './browser/useSelection';
 import { GridView } from './GridView';
+import ObjectDetails from './ObjectDetails';
 
 interface ProviderDetailsProps {
   provider: S3Provider;
   onBack: () => void;
 }
 
+/** Back-button label: the parent's name when it fits, else "Back" (the title must keep its room). */
+function backLabelFor(label: string, wide: boolean) {
+  return label.length <= (wide ? 24 : 12) ? label : 'Back';
+}
+
+const SORT_KEYS: SortKey[] = ['name', 'date', 'size', 'kind'];
+const SORT_NAMES: Record<SortKey, string> = { name: 'Name', date: 'Date Modified', size: 'Size', kind: 'Kind' };
+
+interface DeleteRequest {
+  items: S3Object[];
+  counts: { files: number; capped: boolean } | null;
+  visible: boolean;
+}
+
+/** The bucket browser: folders, files, selection, and every operation on them. */
 function ProviderDetails({ provider, onBack }: ProviderDetailsProps) {
-  const [objects, setObjects] = useState<S3Object[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [currentPath, setCurrentPath] = useState('');
-  const [pathHistory, setPathHistory] = useState<string[]>([]);
-  const [isCreateFolderModalOpen, setIsCreateFolderModalOpen] = useState(false);
-  const [newFolderName, setNewFolderName] = useState('');
-  const [isMenuVisible, setIsMenuVisible] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [itemToDelete, setItemToDelete] = useState<S3Object | null>(null);
-  const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
-  const [selectedObject, setSelectedObject] = useState<S3Object | null>(null);
-  const [isMultiSelect, setIsMultiSelect] = useState(false);
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
-  
-  
-  // States for view (list or grid)
-  const [viewMode, setViewMode] = useState<'list' | 'grid2' | 'grid3'>('list');
-  const [showTitlesInGrid, setShowTitlesInGrid] = useState(true);
-  
-  // Use global clipboard context for cross-bucket functionality
-  const { clipboardData, setClipboardData, clearClipboard, hasClipboardData } = useClipboard();
-  
-  // States for copying and renaming
-  const [copiedItem, setCopiedItem] = useState<S3Object | null>(null);
-  const [isRenameModalVisible, setIsRenameModalVisible] = useState(false);
-  const [itemToRename, setItemToRename] = useState<S3Object | null>(null);
-  const [newItemNameForRename, setNewItemNameForRename] = useState('');
+  const bucketName = useMemo(() => extractBucketName(provider), [provider]);
+  const providerLabel = provider.name.split(' - ')[0] || provider.type;
+  const toast = useToast();
+  const dialog = useDialog();
+  const { clipboardData, clearClipboard } = useClipboard();
+  const [prefs, setPrefs] = useBrowserPrefs();
 
-  // Extract bucket name from provider
-  const bucketName = extractBucketName(provider);
+  const [path, setPath] = useState('');
+  const [query, setQuery] = useState('');
+  const [detailsItem, setDetailsItem] = useState<S3Object | null>(null);
+  const [offline, setOffline] = useState(false);
 
+  // Sheets and dialogs: the target is kept while the closing animation runs.
+  const [actionTarget, setActionTarget] = useState<BrowserItem | null>(null);
+  const [actionsVisible, setActionsVisible] = useState(false);
+  const [addVisible, setAddVisible] = useState(false);
+  const [moreVisible, setMoreVisible] = useState(false);
+  const [sortVisible, setSortVisible] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<S3Object | null>(null);
+  const [renameVisible, setRenameVisible] = useState(false);
+  const [newFolderVisible, setNewFolderVisible] = useState(false);
+  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
+
+  const listing = useFolderListing(provider, bucketName, path);
+  const activities = useActivities();
+  const itemsRef = useRef<BrowserItem[]>([]);
+  const ops = useFileOperations({
+    provider,
+    bucketName,
+    path,
+    getItems: () => itemsRef.current,
+    reload: listing.reload,
+    invalidate: listing.invalidate,
+    activities,
+  });
+
+  const items = useMemo(() => applyPending(listing.items, ops.pendingOps, path), [listing.items, ops.pendingOps, path]);
+  itemsRef.current = items;
+  const visible = useMemo(() => sortItems(filterItems(items, query), prefs.sort), [items, query, prefs.sort]);
+  const visibleKeys = useMemo(() => visible.filter((i) => !i.pending).map((i) => i.key), [visible]);
+  const selection = useSelection(visibleKeys);
+  const selectedItems = useMemo(
+    () => visible.filter((i) => selection.selected.has(i.key)),
+    [visible, selection.selected]
+  );
+
+  const depth = pathParts(path).length;
+  const currentLabel = depth ? folderName(path) : bucketName;
+  const clipItems = clipboardItems(clipboardData);
+
+  // A different connection in the same mounted screen starts at its root.
   useEffect(() => {
-    loadBucketObjects();
-  }, [provider, currentPath]);
+    setPath('');
+    setQuery('');
+    setDetailsItem(null);
+  }, [provider.id]);
 
-  function extractBucketName(provider: S3Provider): string {
-    try {
-      // Standard extraction from provider name format
-      const nameMatch = provider.name.match(/- ([^(]+)(?:\s|$)/);
-      if (nameMatch && nameMatch[1]) {
-        // For Hetzner, we need to use lowercase bucket names
-        if (provider.type === 'hetzner') {
-          return nameMatch[1].trim().toLowerCase();
-        }
-        return nameMatch[1].trim();
-      }
-      
-      // If we're using Hetzner, try to parse the endpoint
-      if (provider.type === 'hetzner') {
-        return `mybucket-${Date.now().toString(36)}`.toLowerCase();
-      }
-      
-      // Fallback for AWS
-      return 'default-bucket';
-    } catch (e) {
-      console.error('Error extracting bucket name:', e);
-      return 'default-bucket';
-    }
-  }
+  // Offline: banner, and retry by itself when the connection comes back.
+  const wasOffline = useRef(false);
+  const retryRef = useRef(listing.retry);
+  retryRef.current = listing.retry;
+  const statusRef = useRef(listing.status);
+  statusRef.current = listing.status;
+  useEffect(
+    () =>
+      NetInfo.addEventListener((state) => {
+        const isOffline = state.isConnected === false;
+        setOffline(isOffline);
+        if (wasOffline.current && !isOffline && statusRef.current === 'error') retryRef.current();
+        wasOffline.current = isOffline;
+      }),
+    []
+  );
 
-  async function loadBucketObjects() {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      console.log(`Loading objects for bucket: ${bucketName} with prefix: ${currentPath}`);
-      
-      try {
-        const bucketContents = await listBucketObjects(
-          provider,
-          bucketName,
-          currentPath
-        );
-        
-        setObjects(bucketContents);
-      } catch (loadError) {
-        console.error('Error loading bucket contents:', loadError);
-        // Provide a more descriptive error message
-        if (loadError instanceof Error) {
-          if (loadError.message.includes('AccessDenied') || loadError.message.includes('403')) {
-            setError('403 – Mot de passe incorrect');
-          } else if (loadError.message.includes('NoSuchBucket')) {
-            setError(`Bucket "${bucketName}" does not exist. Please check the bucket name.`);
-          } else if (loadError.message.toLowerCase().includes('network') || loadError.message.toLowerCase().includes('offline')) {
-            setError('Network error : vous êtes hors ligne');
-          } else {
-            setError(loadError.message);
-          }
-        } else {
-          setError('Network error : vous êtes hors ligne');
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load bucket objects:', err);
-      setError(typeof err === 'string' ? err : (err instanceof Error ? err.message : 'Failed to load bucket objects. Please check your provider configuration.'));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }
+  // Scroll position per folder, restored when coming back up.
+  const scrollOffsets = useRef(new Map<string, number>());
+  const pathRef = useRef(path);
+  pathRef.current = path;
+  const onScrollOffset = useCallback((y: number) => scrollOffsets.current.set(pathRef.current, y), []);
 
-  async function handleRefresh() {
-    setRefreshing(true);
-    await loadBucketObjects();
-  }
+  const goTo = useCallback(
+    (next: string) => {
+      setPath(next);
+      setQuery('');
+      selection.end();
+    },
+    [selection]
+  );
+  const goUp = useCallback(() => goTo(parentPath(pathRef.current)), [goTo]);
 
-  function navigateToFolder(folderObject: S3Object) {
-    setPathHistory([...pathHistory, currentPath]);
-    setCurrentPath(folderObject.key);
-  }
+  const refresh = useCallback(async () => {
+    const error = await listing.refresh();
+    if (error)
+      toast.show({ type: 'error', title: 'Couldn’t refresh', message: describeS3Error(error, bucketName).message });
+  }, [listing, toast, bucketName]);
 
-  function navigateBack() {
-    if (pathHistory.length > 0) {
-      const previousPath = pathHistory[pathHistory.length - 1];
-      setPathHistory(pathHistory.slice(0, -1));
-      setCurrentPath(previousPath);
-    }
-  }
+  // ---------------------------------------------------------------------------
+  // Item interactions (stable callbacks: rows are memoised)
+  // ---------------------------------------------------------------------------
 
-  function formatSize(bytes: number): string {
-    if (bytes === 0) return '0 Bytes';
-    
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  }
+  const latest = useRef({ selection, goTo });
+  latest.current = { selection, goTo };
 
-  function formatDate(date: Date | null): string {
-    if (!date) return 'N/A';
-    
-    return date.toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  }
+  const onItemPress = useCallback((item: BrowserItem) => {
+    if (item.pending) return;
+    const { selection: sel, goTo: go } = latest.current;
+    if (sel.selecting) sel.toggle(item.key);
+    else if (item.isFolder) go(item.key);
+    else setDetailsItem(item);
+  }, []);
+  const openActions = useCallback((item: BrowserItem) => {
+    if (item.pending) return;
+    setActionTarget(item);
+    setActionsVisible(true);
+  }, []);
+  const onItemLongPress = useCallback(
+    (item: BrowserItem) => {
+      const sel = latest.current.selection;
+      if (sel.selecting) sel.toggle(item.key);
+      else openActions(item);
+    },
+    [openActions]
+  );
 
-  function renderPathBreadcrumb() {
-    // Create an array of path segments
-    const pathSegments = currentPath ? currentPath.split('/').filter(segment => segment !== '') : [];
-    
-    return (
-      <View style={styles.breadcrumb}>
-        <TouchableOpacity 
-          onPress={() => {
-            setPathHistory([]);
-            setCurrentPath('');
-          }}
-          style={styles.breadcrumbItem}
-        >
-          <Text style={styles.breadcrumbText}>Root</Text>
-        </TouchableOpacity>
-        
-        {pathSegments.map((segment, index) => {
-          // Calculate the path up to this segment
-          const pathToSegment = pathSegments.slice(0, index + 1).join('/') + '/';
-          
-          return (
-            <React.Fragment key={index}>
-              <Text style={styles.breadcrumbSeparator}>/</Text>
-              <TouchableOpacity 
-                onPress={() => {
-                  // Navigate to this path segment
-                  const newPathHistory = [];
-                  let tempPath = '';
-                  
-                  // Rebuild history up to this segment
-                  for (let i = 0; i < index; i++) {
-                    newPathHistory.push(tempPath);
-                    tempPath = tempPath ? `${tempPath}${pathSegments[i]}/` : `${pathSegments[i]}/`;
-                  }
-                  
-                  setPathHistory(newPathHistory);
-                  setCurrentPath(pathToSegment);
-                }}
-                style={styles.breadcrumbItem}
-              >
-                <Text style={[
-                  styles.breadcrumbText,
-                  index === pathSegments.length - 1 && styles.breadcrumbCurrent
-                ]}>
-                  {segment}
-                </Text>
-              </TouchableOpacity>
-            </React.Fragment>
-          );
-        })}
-      </View>
-    );
-  }
-
-  function handleItemPress(item: S3Object) {
-    if (isMultiSelect) {
-      handleItemSelect(item);
-    } else {
-      item.isFolder ? navigateToFolder(item) : setSelectedObject(item);
-    }
-  }
-
-  function handleItemSelect(item: S3Object) {
-    setSelectedKeys(keys => {
-      const newKeys = keys.includes(item.key)
-        ? keys.filter(k => k !== item.key)
-        : [...keys, item.key];
-      console.log(`Item selection toggled for ${item.key}. New selected keys:`, newKeys);
-      return newKeys;
-    });
-  }
-
-  async function copyCurrentPath() {
-    try {
-      // Format the path - remove trailing slash and handle root directory
-      const cleanPath = currentPath.replace(/\/$/, '');
-      const fullPath = cleanPath 
-        ? `s3://${bucketName}/${cleanPath}/`
-        : `s3://${bucketName}/`;
-      
-      await Clipboard.setStringAsync(fullPath);
-      Alert.alert(
-        'Path Copied', 
-        `Current folder path copied to clipboard:\n${fullPath}`,
-        [{ text: 'OK' }]
-      );
-    } catch (error) {
-      console.error('Failed to copy path:', error);
-      Alert.alert('Error', 'Failed to copy path to clipboard');
-    }
-  }
-
-  function renderItem({ item }: { item: S3Object }) {
-    return (
-      <List.Item
-        title={item.name}
-        description={
-          item.isFolder 
-            ? 'Folder' 
-            : `${formatSize(item.size)} • ${formatDate(item.lastModified)}`
-        }
-        left={props => (
-          isMultiSelect ? (
-            <Checkbox
-              status={selectedKeys.includes(item.key) ? 'checked' : 'unchecked'}
-              onPress={() => handleItemSelect(item)}
-            />
-          ) : (
-            // Show image thumbnail for image files, otherwise show generic icon
-            item.isFolder ? (
-              <List.Icon {...props} icon="folder" color="#FFC107" />
-            ) : isImageFile(item.name) ? (
-              <ImageThumbnail 
-                item={item} 
-                provider={provider} 
-                bucketName={bucketName}
-                color="#2196F3" 
-                size={24} 
-              />
-            ) : (
-              <List.Icon {...props} icon="file" color="#2196F3" />
-            )
-          )
-        )}
-        right={props => (
-          !isMultiSelect && (
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <IconButton
-                {...props}
-                icon="pencil"
-                iconColor="#2196F3"
-                size={16}
-                onPress={() => openRenameModal(item)}
-                style={{ marginHorizontal: 0 }}
-              />
-              <IconButton
-                {...props}
-                icon="content-copy"
-                iconColor="#FF9800"
-                size={16}
-                onPress={() => handleCopyItem(item)}
-                style={{ marginHorizontal: 0 }}
-              />
-              <IconButton
-                {...props}
-                icon="delete"
-                iconColor="#FF5252"
-                size={20}
-                onPress={() => {
-                  setItemToDelete(item);
-                  setIsDeleteModalVisible(true);
-                }}
-              />
-            </View>
-          )
-        )}
-        onPress={() => handleItemPress(item)}
-        style={styles.listItem}
-      />
-    );
-  }
-
-  function openBucketInBrowser() {
-    const url = provider.type === 'hetzner'
-      ? `https://${bucketName}.${provider.region}.your-objectstorage.com/`
-      : `https://${bucketName}.s3.${provider.region || 'us-east-1'}.amazonaws.com/`;
-      
-    Alert.alert(
-      'Open Bucket',
-      `Opening bucket URL: ${url}`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Open', 
-          onPress: () => Linking.openURL(url).catch(err => {
-            console.error('Error opening URL:', err);
-            Alert.alert('Error', 'Could not open the URL');
-          })
+  const askDelete = useCallback(
+    (targets: S3Object[]) => {
+      if (targets.length === 0) return;
+      setDeleteRequest({ items: targets, counts: null, visible: true });
+      const folders = targets.filter((t) => t.isFolder);
+      if (folders.length === 0) return;
+      Promise.all(folders.map((f) => countFolderFiles(provider, bucketName, f.key))).then(
+        (results) => {
+          const counts = {
+            files: results.reduce((sum, r) => sum + r.files, 0),
+            capped: results.some((r) => r.capped),
+          };
+          setDeleteRequest((current) => (current && current.items === targets ? { ...current, counts } : current));
         },
-      ]
-    );
-  }
-
-  // Render the error card with access debugging info
-  function renderErrorCard() {
-    let displayError = error;
-    if (error) {
-      if (error.toLowerCase().includes('network')) {
-        displayError = 'Network error : vous êtes hors ligne';
-      } else if (error.includes('403')) {
-        displayError = '403 – Mot de passe incorrect';
-      }
-    }
-    return (
-      <Card style={styles.errorCard}>
-        <Card.Content style={styles.errorContent}>
-          <Text style={styles.errorText}>{displayError}</Text>
-          <View style={styles.debugInfo}>
-            <Text style={styles.debugTitle}>Debug Information:</Text>
-            <Text>Provider Type: {provider.type}</Text>
-            <Text>Bucket Name: {bucketName}</Text>
-            <Text>Endpoint: {provider.endpoint}</Text>
-            <Text>Region: {provider.region}</Text>
-            {currentPath ? <Text>Current Path: {currentPath}</Text> : null}
-          </View>
-          <View style={styles.buttonRow}>
-            <Button 
-              mode="contained" 
-              onPress={loadBucketObjects} 
-              style={styles.retryButton}
-            >
-              Retry
-            </Button>
-            <Button
-              mode="outlined"
-              onPress={openBucketInBrowser}
-              style={styles.browseButton}
-            >
-              Open in Browser
-            </Button>
-          </View>
-        </Card.Content>
-      </Card>
-    );
-  }
-
-  async function handleCreateFolder() {
-    if (!newFolderName.trim()) {
-      Alert.alert('Error', 'Please enter a folder name');
-      return;
-    }
-
-    try {
-      // Just update the UI to show the new virtual folder
-      const folderKey = currentPath ? `${currentPath}${newFolderName}/` : `${newFolderName}/`;
-      
-      // Add the virtual folder to the current objects list
-      setObjects(prevObjects => [
-        ...prevObjects,
-        {
-          key: folderKey,
-          name: newFolderName,
-          lastModified: new Date(),
-          size: 0,
-          isFolder: true,
-          fullPath: folderKey
-        }
-      ]);
-
-      setIsCreateFolderModalOpen(false);
-      setNewFolderName('');
-      
-    } catch (error) {
-      console.error('Failed to create folder:', error);
-      Alert.alert('Error', 'Failed to create folder. Please try again.');
-    }
-  }
-
-  // Functions for copying and renaming elements (folders and files)
-  async function handleCopyItem(item: S3Object) {
-    // Set both local and global clipboard for cross-bucket functionality
-    setCopiedItem(item);
-    setClipboardData({
-      item,
-      sourceProvider: provider,
-      sourceBucket: bucketName
-    });
-    
-    // Also copy the object key (path) to system clipboard
-    try {
-      await Clipboard.setStringAsync(item.fullPath || item.key);
-    } catch (error) {
-      console.error('Error copying path to clipboard:', error);
-    }
-    
-    const itemType = item.isFolder ? 'folder' : 'file';
-    Alert.alert(
-      `${itemType.charAt(0).toUpperCase() + itemType.slice(1)} copied`, 
-      `The ${itemType} "${item.name}" has been copied and can be pasted in any bucket. The path has also been copied to the clipboard.`
-    );
-  }
-
-  async function handlePasteItem() {
-    // Priority: global clipboard data over local copied item
-    const itemToPaste = clipboardData?.item || copiedItem;
-    if (!itemToPaste) return;
-
-    const itemType = itemToPaste.isFolder ? 'folder' : 'file';
-    const newItemName = `${itemToPaste.name}_copy`;
-    
-    let targetKey: string;
-    if (itemToPaste.isFolder) {
-      targetKey = currentPath ? `${currentPath}${newItemName}/` : `${newItemName}/`;
-    } else {
-      // For files, preserve the extension
-      const lastDotIndex = itemToPaste.name.lastIndexOf('.');
-      if (lastDotIndex !== -1) {
-        const nameWithoutExt = itemToPaste.name.substring(0, lastDotIndex);
-        const extension = itemToPaste.name.substring(lastDotIndex);
-        const newFileName = `${nameWithoutExt}_copy${extension}`;
-        targetKey = currentPath ? `${currentPath}${newFileName}` : newFileName;
-      } else {
-        targetKey = currentPath ? `${currentPath}${newItemName}` : newItemName;
-      }
-    }
-
-    try {
-      setLoading(true);
-      
-      // Check if it's a cross-bucket operation
-      if (clipboardData && 
-          (clipboardData.sourceProvider.id !== provider.id || 
-           clipboardData.sourceBucket !== bucketName)) {
-        
-        // Cross-bucket copy operation
-        const sourceProvider = clipboardData.sourceProvider;
-        const sourceBucket = clipboardData.sourceBucket;
-        
-        if (itemToPaste.isFolder) {
-          await copyFolderCrossBucket(
-            sourceProvider,
-            sourceBucket,
-            itemToPaste.key,
-            provider,
-            bucketName,
-            targetKey
-          );
-        } else {
-          await copyFileCrossBucket(
-            sourceProvider,
-            sourceBucket,
-            itemToPaste.key,
-            provider,
-            bucketName,
-            targetKey
-          );
-        }
-        
-        const sourceInfo = `from ${sourceProvider.name}`;
-        Alert.alert('Success', `The ${itemType} "${itemToPaste.name}" has been copied ${sourceInfo} successfully.`);
-        
-      } else {
-        // Local operation (same bucket) - use existing logic
-        if (itemToPaste.isFolder) {
-          await copyFolder(provider, bucketName, itemToPaste.key, targetKey);
-        } else {
-          await copyFile(provider, bucketName, itemToPaste.key, targetKey);
-        }
-        
-        Alert.alert('Success', `The ${itemType} "${itemToPaste.name}" has been pasted successfully.`);
-        setCopiedItem(null);
-      }
-      
-      // Refresh the object list
-      await loadBucketObjects();
-      
-    } catch (error) {
-      console.error(`Failed to paste ${itemType}:`, error);
-      Alert.alert('Error', `Unable to paste the ${itemType}. Please try again.`);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function openRenameModal(item: S3Object) {
-    setItemToRename(item);
-    setNewItemNameForRename(item.name);
-    setIsRenameModalVisible(true);
-  }
-
-  async function handleRenameItem() {
-    if (!itemToRename || !newItemNameForRename.trim()) {
-      const itemType = itemToRename?.isFolder ? 'folder' : 'file';
-      Alert.alert('Error', `Please enter a valid ${itemType} name`);
-      return;
-    }
-
-    if (newItemNameForRename === itemToRename.name) {
-      setIsRenameModalVisible(false);
-      return;
-    }
-
-    try {
-      setLoading(true);
-      
-      const oldKey = itemToRename.key;
-      let newKey: string;
-      const itemType = itemToRename.isFolder ? 'folder' : 'file';
-      
-      if (itemToRename.isFolder) {
-        newKey = currentPath 
-          ? `${currentPath}${newItemNameForRename}/`
-          : `${newItemNameForRename}/`;
-        await renameFolder(provider, bucketName, oldKey, newKey);
-      } else {
-        newKey = currentPath 
-          ? `${currentPath}${newItemNameForRename}`
-          : newItemNameForRename;
-        await renameFile(provider, bucketName, oldKey, newKey);
-      }
-      
-      // Refresh the object list
-      await loadBucketObjects();
-      
-      Alert.alert('Success', `The ${itemType} has been renamed to "${newItemNameForRename}".`);
-      setIsRenameModalVisible(false);
-      setItemToRename(null);
-      setNewItemNameForRename('');
-    } catch (error) {
-      const itemType = itemToRename?.isFolder ? 'folder' : 'file';
-      console.error(`Failed to rename ${itemType}:`, error);
-      Alert.alert('Error', `Unable to rename the ${itemType}. Please try again.`);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleFileUpload() {
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: '*/*',
-        copyToCacheDirectory: true,
-        multiple: true // Permettre la sélection multiple
-      });
-
-      if (result.canceled) {
-        return;
-      }
-
-      // Upload tous les fichiers sélectionnés
-      await uploadSelectedFiles(result.assets);
-    } catch (err) {
-      console.error('File selection error:', err);
-      Alert.alert('Error', 'Failed to select files. Please try again.');
-    }
-  }
-
-  async function handlePhotoUpload() {
-    try {
-      // Request permission first
-      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      
-      if (!permissionResult.granted) {
-        Alert.alert('Permission Required', 'Please allow access to your photos to upload images.');
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: 'images',
-        allowsEditing: false,
-        quality: 1,
-        allowsMultipleSelection: true, // Permettre la sélection multiple
-      });
-
-      if (result.canceled) {
-        return;
-      }
-
-      // Convertir les assets en format compatible avec uploadSelectedFiles
-      const files = result.assets.map(asset => ({
-        uri: asset.uri,
-        name: asset.uri.split('/').pop() || `photo-${Date.now()}.jpg`,
-        mimeType: 'image/jpeg',
-        size: asset.fileSize || 0,
-      }));
-
-      await uploadSelectedFiles(files);
-    } catch (err) {
-      console.error('Photo selection error:', err);
-      Alert.alert('Error', 'Failed to select photos. Please try again.');
-    }
-  }
-
-  async function uploadSelectedFiles(files: DocumentPicker.DocumentPickerAsset[]) {
-    if (!files || files.length === 0 || !bucketName) return;
-
-    try {
-      setIsUploading(true);
-      setUploadProgress(0);
-
-      let successCount = 0;
-      let failedCount = 0;
-      const totalFiles = files.length;
-
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        try {
-          // Construct the full path by combining current path and file name
-          const fullPath = currentPath ? `${currentPath}${file.name}` : file.name;
-
-          // Update progress based on file index
-          const baseProgress = (i / totalFiles) * 100;
-          
-          await uploadFile(
-            provider,
-            bucketName,
-            fullPath,
-            file.uri,
-            (fileProgress) => {
-              // Calculate overall progress
-              const overallProgress = baseProgress + (fileProgress / totalFiles);
-              setUploadProgress(Math.round(overallProgress));
-            }
-          );
-
-          successCount++;
-        } catch (error) {
-          console.error(`Error uploading file ${file.name}:`, error);
-          failedCount++;
-        }
-      }
-
-      // Refresh the file list after upload attempts
-      await loadBucketObjects();
-      setIsUploading(false);
-      setUploadProgress(0);
-
-      // Show appropriate success/error message
-      if (failedCount === 0) {
-        Alert.alert('Success', `${successCount} file${successCount > 1 ? 's' : ''} uploaded successfully`);
-      } else if (successCount > 0) {
-        Alert.alert('Partial Success', `${successCount} file${successCount > 1 ? 's' : ''} uploaded successfully, ${failedCount} failed`);
-      } else {
-        Alert.alert('Error', 'Failed to upload files');
-      }
-    } catch (error) {
-      console.error('Error uploading files:', error);
-      setIsUploading(false);
-      setUploadProgress(0);
-      Alert.alert('Error', 'Failed to upload files');
-    }
-  }
-
-  async function uploadSelectedFile(file: DocumentPicker.DocumentPickerAsset) {
-    // Wrapper function for single file upload using the multiple files function
-    await uploadSelectedFiles([file]);
-  }
-
-
-  function renderActionButton() {
-    const actions = [
-      {
-        icon: 'folder-plus',
-        label: 'Create Folder',
-        onPress: () => setIsCreateFolderModalOpen(true),
-      },
-      {
-        icon: 'file-upload',
-        label: 'Upload Files',
-        onPress: handleFileUpload,
-      },
-      {
-        icon: 'image',
-        label: 'Upload Photos',
-        onPress: handlePhotoUpload,
-      },
-    ];
-
-    // Add paste option if an item has been copied (local or cross-bucket)
-    const itemToPaste = clipboardData?.item || copiedItem;
-    if (itemToPaste) {
-      const itemType = itemToPaste.isFolder ? 'folder' : 'file';
-      const isCrossBucket = clipboardData && 
-        (clipboardData.sourceProvider.id !== provider.id || 
-         clipboardData.sourceBucket !== bucketName);
-      
-      const sourceInfo = isCrossBucket ? ` from ${clipboardData!.sourceProvider.name}` : '';
-      
-      actions.unshift({
-        icon: 'content-paste',
-        label: `Paste "${itemToPaste.name}" (${itemType})${sourceInfo}`,
-        onPress: handlePasteItem,
-      });
-    }
-
-    return (
-      <Portal>
-        <FAB.Group
-          open={isMenuVisible}
-          visible
-          icon={isMenuVisible ? 'close' : 'plus'}
-          actions={actions}
-          onStateChange={({ open }) => setIsMenuVisible(open)}
-          onPress={() => {
-            if (isMenuVisible) {
-              setIsMenuVisible(false);
-            }
-          }}
-        />
-      </Portal>
-    );
-  }
-
-  function renderCreateFolderModal() {
-    return (
-      <Portal>
-        <Modal
-          visible={isCreateFolderModalOpen}
-          onDismiss={() => {
-            setIsCreateFolderModalOpen(false);
-            setNewFolderName('');
-          }}
-          contentContainerStyle={styles.modalContainer}
-        >
-          <Card>
-            <Card.Content>
-              <Text style={styles.modalTitle}>Create New Folder</Text>
-              <TextInput
-                mode="outlined"
-                label="Folder name"
-                value={newFolderName}
-                onChangeText={setNewFolderName}
-                style={styles.input}
-                placeholder="enter folder name"
-              />
-              <View style={styles.buttonRow}>
-                <Button
-                  mode="outlined"
-                  onPress={() => {
-                    setIsCreateFolderModalOpen(false);
-                    setNewFolderName('');
-                  }}
-                  style={styles.modalButton}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  mode="contained"
-                  onPress={handleCreateFolder}
-                  style={styles.modalButton}
-                >
-                  Create
-                </Button>
-              </View>
-            </Card.Content>
-          </Card>
-        </Modal>
-      </Portal>
-    );
-  }
-
-
-  function renderRenameModal() {
-    const itemType = itemToRename?.isFolder ? 'Folder' : 'File';
-    return (
-      <Portal>
-        <Modal
-          visible={isRenameModalVisible}
-          onDismiss={() => {
-            setIsRenameModalVisible(false);
-            setItemToRename(null);
-            setNewItemNameForRename('');
-          }}
-          contentContainerStyle={styles.modalContainer}
-        >
-          <Card>
-            <Card.Content>
-              <Text style={styles.modalTitle}>Rename {itemType}</Text>
-              <TextInput
-                mode="outlined"
-                label="New Name"
-                value={newItemNameForRename}
-                onChangeText={setNewItemNameForRename}
-                style={styles.input}
-                placeholder="Enter the new name"
-              />
-              <View style={styles.buttonRow}>
-                <Button
-                  mode="outlined"
-                  onPress={() => {
-                    setIsRenameModalVisible(false);
-                    setItemToRename(null);
-                    setNewItemNameForRename('');
-                  }}
-                  style={styles.modalButton}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  mode="contained"
-                  onPress={handleRenameItem}
-                  style={styles.modalButton}
-                >
-                  Rename
-                </Button>
-              </View>
-            </Card.Content>
-          </Card>
-        </Modal>
-      </Portal>
-    );
-  }
-
-  function renderUploadProgress() {
-    if (!isUploading) return null;
-
-    return (
-      <Portal>
-        <Modal
-          visible={true}
-          dismissable={false}
-          contentContainerStyle={styles.modalContainer}
-        >
-          <Card>
-            <Card.Content>
-              <Text style={styles.modalTitle}>Uploading Files...</Text>
-              <ProgressBar progress={uploadProgress / 100} color="#2196F3" style={styles.progressBar} />
-              <Text style={styles.progressText}>{uploadProgress}%</Text>
-              <Text style={styles.progressSubtext}>Please wait while files are being uploaded</Text>
-            </Card.Content>
-          </Card>
-        </Modal>
-      </Portal>
-    );
-  }
-
-  async function handleDelete() {
-    if (!itemToDelete) return;
-
-    try {
-      setLoading(true);
-      if (itemToDelete.isFolder) {
-        await deleteFolder(provider, bucketName, itemToDelete.key);
-      } else {
-        await deleteObject(provider, bucketName, itemToDelete.key);
-      }
-      await loadBucketObjects(); // Refresh the list
-      setIsDeleteModalVisible(false);
-      setItemToDelete(null);
-      Alert.alert('Success', `${itemToDelete.isFolder ? 'Folder' : 'File'} deleted successfully`);
-    } catch (error) {
-      console.error('Error deleting object:', error);
-      Alert.alert('Error', `Failed to delete ${itemToDelete.isFolder ? 'folder' : 'file'}. Please try again.`);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function renderDeleteConfirmationModal() {
-    if (!itemToDelete) return null;
-
-    return (
-      <Portal>
-        <Modal
-          visible={isDeleteModalVisible}
-          onDismiss={() => {
-            setIsDeleteModalVisible(false);
-            setItemToDelete(null);
-          }}
-          contentContainerStyle={styles.modalContainer}
-        >
-          <Card>
-            <Card.Content>
-              <Text style={styles.modalTitle}>Confirm Delete</Text>
-              <Text style={styles.modalText}>
-                Are you sure you want to delete {itemToDelete.isFolder ? 'folder' : 'file'}:{' '}
-                <Text style={styles.highlightText}>{itemToDelete.name}</Text>?
-                {itemToDelete.isFolder && (
-                  '\nWarning: This will delete all contents inside the folder.'
-                )}
-              </Text>
-              <View style={styles.buttonRow}>
-                <Button
-                  mode="outlined"
-                  onPress={() => {
-                    setIsDeleteModalVisible(false);
-                    setItemToDelete(null);
-                  }}
-                  style={styles.modalButton}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  mode="contained"
-                  onPress={handleDelete}
-                  style={[styles.modalButton, styles.deleteButton]}
-                  textColor="white"
-                >
-                  Delete
-                </Button>
-              </View>
-            </Card.Content>
-          </Card>
-        </Modal>
-      </Portal>
-    );
-  }
-
-
-
-  async function handleDeleteSelected() {
-    if (selectedKeys.length === 0) return;
-    Alert.alert(
-      'Confirm Deletion',
-      `Delete ${selectedKeys.length} selected object(s)? This action is irreversible.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            setLoading(true);
-            let deletedCount = 0;
-            let failedCount = 0;
-            
-            try {
-              console.log(`Starting deletion of ${selectedKeys.length} selected items:`, selectedKeys);
-              
-              for (const key of selectedKeys) {
-                try {
-                  // Find the object in our current objects list to determine if it's a folder
-                  const objectToDelete = objects.find(obj => obj.key === key);
-                  console.log(`Deleting object ${key}, isFolder: ${objectToDelete?.isFolder}`);
-                  
-                  if (objectToDelete?.isFolder) {
-                    await deleteFolder(provider, bucketName, key);
-                    console.log(`Successfully deleted folder: ${key}`);
-                  } else {
-                    await deleteObject(provider, bucketName, key);
-                    console.log(`Successfully deleted file: ${key}`);
-                  }
-                  deletedCount++;
-                } catch (error) {
-                  console.error(`Error deleting object ${key}:`, error);
-                  failedCount++;
-                }
-              }
-              
-              // Always clear selection and reload, even if some deletions failed
-              setSelectedKeys([]);
-              setIsMultiSelect(false);
-              await loadBucketObjects();
-              
-              if (failedCount === 0) {
-                Alert.alert('Success', `${deletedCount} object(s) deleted`);
-              } else if (deletedCount > 0) {
-                Alert.alert(
-                  'Partially Successful', 
-                  `${deletedCount} object(s) deleted, ${failedCount} failed`
-                );
-              } else {
-                Alert.alert('Error', 'No objects could be deleted');
-              }
-            } catch (error) {
-              console.error('Error during batch deletion:', error);
-              // Still clear selection and reload on general error
-              setSelectedKeys([]);
-              setIsMultiSelect(false);
-              await loadBucketObjects();
-              Alert.alert('Error', 'Error during multiple deletion');
-            } finally {
-              setLoading(false);
-            }
-          }
-        }
-      ]
-    );
-  }
-
-  async function handleCopySelected() {
-    if (selectedKeys.length === 0) return;
-    
-    try {
-      // Find the selected objects
-      const selectedObjects = objects.filter(obj => selectedKeys.includes(obj.key));
-      
-      if (selectedObjects.length === 0) {
-        Alert.alert('Error', 'No valid objects found to copy');
-        return;
-      }
-      
-      // Copy paths to system clipboard (for single item, copy the path; for multiple items, copy all paths)
-      let clipboardContent = '';
-      if (selectedObjects.length === 1) {
-        clipboardContent = selectedObjects[0].fullPath || selectedObjects[0].key;
-      } else {
-        clipboardContent = selectedObjects.map(obj => obj.fullPath || obj.key).join('\n');
-      }
-      
-      await Clipboard.setStringAsync(clipboardContent);
-      
-      // Also set the first item in the app's internal clipboard for cross-bucket operations
-      if (selectedObjects.length > 0) {
-        setCopiedItem(selectedObjects[0]);
-        setClipboardData({
-          item: selectedObjects[0],
-          sourceProvider: provider,
-          sourceBucket: bucketName
-        });
-      }
-      
-      const itemText = selectedObjects.length === 1 ? 'item' : 'items';
-      Alert.alert(
-        `${selectedObjects.length} ${itemText} copied`,
-        selectedObjects.length === 1 
-          ? `The ${selectedObjects[0].isFolder ? 'folder' : 'file'} "${selectedObjects[0].name}" has been copied and can be pasted in any bucket. The path has also been copied to the clipboard.`
-          : `${selectedObjects.length} items have been copied. The first item can be pasted in any bucket, and all paths have been copied to the clipboard.`
+        () => {} // the generic "and everything in it" wording stays
       );
-      
-    } catch (error) {
-      console.error('Error copying selected items:', error);
-      Alert.alert('Error', 'Failed to copy selected items');
-    }
-  }
+    },
+    [provider, bucketName]
+  );
 
-  if (selectedObject) {
-    return (
-      <ObjectDetails
-        provider={provider}
-        bucketName={bucketName}
-        object={selectedObject}
-        onBack={() => setSelectedObject(null)}
+  const openRename = useCallback((item: S3Object) => {
+    setRenameTarget(item);
+    setRenameVisible(true);
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Upload
+  // ---------------------------------------------------------------------------
+
+  const uploadFiles = useCallback(async () => {
+    try {
+      const picked = await pickDocuments();
+      if (picked) await ops.upload(picked);
+    } catch {
+      toast.error('Couldn’t open the file picker. Try again.');
+    }
+  }, [ops, toast]);
+
+  const uploadPhotos = useCallback(async () => {
+    try {
+      const picked = await pickPhotos();
+      if (picked === 'denied') {
+        const open = await dialog.confirm({
+          title: 'Allow Access to Photos',
+          message: 'To upload photos, allow Universal S3 Client to access your photo library in Settings.',
+          confirmLabel: 'Open Settings',
+          cancelLabel: 'Not Now',
+        });
+        if (open && Platform.OS !== 'web') Linking.openSettings().catch(() => {});
+        return;
+      }
+      if (picked) await ops.upload(picked);
+    } catch {
+      toast.error('Couldn’t open your photo library. Try again.');
+    }
+  }, [ops, toast, dialog]);
+
+  // ---------------------------------------------------------------------------
+  // Sheets
+  // ---------------------------------------------------------------------------
+
+  const itemActions: ActionSheetAction[] = actionTarget
+    ? [
+        actionTarget.isFolder
+          ? { label: 'Open', icon: 'folder-open-outline', onPress: () => goTo(actionTarget.key) }
+          : { label: 'Get Info', icon: 'information-outline', onPress: () => setDetailsItem(actionTarget) },
+        { label: 'Rename', icon: 'pencil-outline', onPress: () => openRename(actionTarget) },
+        { label: 'Copy', icon: 'content-copy', onPress: () => ops.copyItems([actionTarget]) },
+        { label: 'Copy Path', icon: 'link-variant', onPress: () => ops.copyPaths([actionTarget.key]) },
+        { label: 'Select', icon: 'checkbox-marked-circle-outline', onPress: () => selection.begin(actionTarget.key) },
+        { label: 'Delete', icon: 'trash-can-outline', destructive: true, onPress: () => askDelete([actionTarget]) },
+      ]
+    : [];
+  const actionMessage = actionTarget
+    ? actionTarget.isFolder
+      ? 'Folder'
+      : [formatBytes(actionTarget.size), formatLongDate(actionTarget.lastModified)].filter(Boolean).join(' · ')
+    : undefined;
+
+  const addActions: ActionSheetAction[] = [
+    ...(clipItems.length > 0
+      ? [
+          {
+            label: clipItems.length === 1 ? `Paste “${clipItems[0].name}”` : `Paste ${describeItems(clipItems)}`,
+            icon: 'content-paste' as const,
+            onPress: () => {
+              ops.paste();
+            },
+          },
+        ]
+      : []),
+    { label: 'Upload Files', icon: 'file-upload-outline', onPress: uploadFiles },
+    { label: 'Upload Photos', icon: 'image-multiple-outline', onPress: uploadPhotos },
+    { label: 'New Folder', icon: 'folder-plus-outline', onPress: () => setNewFolderVisible(true) },
+  ];
+
+  const grid = prefs.viewMode !== 'list';
+  const moreActions: ActionSheetAction[] = [
+    {
+      label: 'Select',
+      icon: 'checkbox-multiple-marked-circle-outline',
+      disabled: visibleKeys.length === 0,
+      onPress: () => selection.begin(),
+    },
+    {
+      label: depth ? 'Copy Folder Path' : 'Copy Bucket Path',
+      icon: 'link-variant',
+      onPress: () => ops.copyPaths([path]),
+    },
+    { label: 'Refresh', icon: 'refresh', onPress: refresh },
+    ...(grid
+      ? [
+          {
+            label: prefs.showNamesInGrid ? 'Hide Names' : 'Show Names',
+            icon: prefs.showNamesInGrid ? ('format-text-variant-outline' as const) : ('format-text' as const),
+            onPress: () => setPrefs({ showNamesInGrid: !prefs.showNamesInGrid }),
+          },
+        ]
+      : []),
+    ...(depth ? [{ label: 'All Buckets', icon: 'home-outline' as const, onPress: onBack }] : []),
+  ];
+
+  // ---------------------------------------------------------------------------
+  // Header, footer, status
+  // ---------------------------------------------------------------------------
+
+  const allSelected = visibleKeys.length > 0 && selection.count === visibleKeys.length;
+  const segments = useMemo(() => breadcrumbSegments(bucketName, path), [bucketName, path]);
+  // Outside the Screen's context this reads the window: gutter and isWide are all we need here.
+  const { isWide } = useScreenLayout();
+
+  // Kept while selecting too, so entering selection mode doesn't shift the list.
+  const breadcrumbs = depth ? (
+    <Breadcrumbs
+      segments={segments}
+      onPress={(index) => goTo(segments[index].key)}
+      maxSegmentWidth={isWide ? 280 : 160}
+    />
+  ) : null;
+
+  const header = selection.selecting ? (
+    <Header
+      title={selection.count ? `${selection.count.toLocaleString()} Selected` : 'Select Items'}
+      left={
+        <HeaderButton
+          title={allSelected ? 'Deselect All' : 'Select All'}
+          disabled={visibleKeys.length === 0}
+          onPress={() => (allSelected ? selection.clear() : selection.selectAll(visibleKeys))}
+        />
+      }
+      right={<HeaderButton title="Done" emphasized onPress={selection.end} />}
+    >
+      {breadcrumbs}
+    </Header>
+  ) : (
+    <Header
+      title={currentLabel}
+      subtitle={depth ? undefined : providerLabel}
+      onBack={depth ? goUp : onBack}
+      backLabel={depth ? backLabelFor(folderName(parentPath(path)) || bucketName, isWide) : 'Buckets'}
+      right={
+        <>
+          <IconButton
+            icon="plus"
+            accessibilityLabel="Add"
+            accessibilityHint="Upload files or photos, create a folder, or paste"
+            disabled={listing.status !== 'ready'}
+            onPress={() => setAddVisible(true)}
+            testID="add-button"
+          />
+          <IconButton
+            icon="dots-horizontal-circle-outline"
+            accessibilityLabel="More"
+            onPress={() => setMoreVisible(true)}
+            testID="more-button"
+          />
+        </>
+      }
+    >
+      {breadcrumbs}
+    </Header>
+  );
+
+  const footer = selection.selecting ? (
+    <Toolbar
+      actions={[
+        {
+          icon: 'content-copy',
+          label: 'Copy',
+          disabled: selection.count === 0,
+          onPress: () => {
+            ops.copyItems(selectedItems);
+            selection.end();
+          },
+        },
+        {
+          icon: 'link-variant',
+          label: selection.count > 1 ? 'Copy Paths' : 'Copy Path',
+          disabled: selection.count === 0,
+          onPress: () => ops.copyPaths(selectedItems.map((i) => i.key)),
+        },
+        {
+          icon: 'trash-can-outline',
+          label: 'Delete',
+          destructive: true,
+          disabled: selection.count === 0,
+          onPress: () => askDelete(selectedItems),
+        },
+      ]}
+    />
+  ) : undefined;
+
+  const banner = (
+    <>
+      <OfflineBanner visible={offline} onRetry={listing.status === 'error' ? listing.retry : undefined} />
+      <StatusArea
+        clipboard={clipboardData}
+        showClipboard={listing.status === 'ready'}
+        onPaste={() => {
+          ops.paste();
+        }}
+        onClearClipboard={clearClipboard}
+        activities={activities.list}
+        onDismissActivity={activities.finish}
+      />
+    </>
+  );
+
+  // ---------------------------------------------------------------------------
+  // Content
+  // ---------------------------------------------------------------------------
+
+  const fileCount = items.filter((i) => !i.isFolder).length;
+  const totalBytes = items.reduce((sum, i) => sum + (i.isFolder ? 0 : i.size), 0);
+  // listBucketObjects reads one page (S3 returns at most 1,000 keys): say so instead of pretending it's all.
+  const truncated = listing.items.length >= 1000;
+  const summary = query.trim()
+    ? `${visible.length.toLocaleString()} of ${plural(items.length, 'item')}`
+    : truncated
+      ? `First ${plural(items.length, 'item')} shown`
+      : `${plural(items.length, 'item')}${fileCount > 0 ? ` · ${formatBytes(totalBytes)}` : ''}`;
+
+  const toolbar =
+    items.length > 0 ? (
+      <FolderToolbar
+        query={query}
+        onQueryChange={setQuery}
+        searchPlaceholder="Search in this folder"
+        summary={summary}
+        compactSummary={query.trim() || truncated ? summary : plural(items.length, 'item')}
+        sort={prefs.sort}
+        onSortPress={() => setSortVisible(true)}
+        viewMode={prefs.viewMode}
+        onViewModeChange={(viewMode: ViewMode) => setPrefs({ viewMode })}
+        horizontalPadding={grid ? 0 : space.lg}
+      />
+    ) : null;
+
+  const pasteAction =
+    clipItems.length > 0
+      ? {
+          // The clipboard card above names what is pasted.
+          label: 'Paste Here',
+          icon: 'content-paste' as const,
+          onPress: () => {
+            ops.paste();
+          },
+        }
+      : null;
+  const empty =
+    items.length === 0 ? (
+      <EmptyState
+        icon="folder-open-outline"
+        title={depth ? 'This folder is empty' : 'This bucket is empty'}
+        message={
+          depth ? 'Upload files here or create a folder inside it.' : 'Upload files or create a folder to get started.'
+        }
+        action={{ label: 'Upload Files', icon: 'tray-arrow-up', onPress: uploadFiles }}
+        secondaryAction={
+          pasteAction ?? { label: 'New Folder', icon: 'folder-plus-outline', onPress: () => setNewFolderVisible(true) }
+        }
+        testID="empty-folder"
+      />
+    ) : (
+      <EmptyState
+        icon="magnify"
+        title={`No results for “${query.trim()}”`}
+        message="Only this folder is searched. Check the spelling or open another folder."
+        fill={false}
       />
     );
+
+  let content: React.ReactNode;
+  if (listing.status === 'loading') {
+    content = <BrowserSkeleton viewMode={prefs.viewMode} showNames={prefs.showNamesInGrid} />;
+  } else if (listing.status === 'error') {
+    const described = describeS3Error(listing.error, bucketName);
+    content = (
+      <ErrorState
+        title={offline ? 'You’re offline' : described.title}
+        message={offline ? 'Connect to the internet to browse this bucket.' : described.message}
+        icon={offline ? 'wifi-off' : described.icon}
+        onRetry={listing.retry}
+        retrying={listing.retrying}
+        secondaryAction={{ label: 'All Buckets', onPress: onBack }}
+        details={[
+          { label: 'Bucket', value: bucketName },
+          { label: 'Folder', value: path || '/' },
+          { label: 'Endpoint', value: provider.endpoint },
+          { label: 'Region', value: provider.region || '—' },
+          { label: 'Error', value: described.technical },
+        ]}
+        testID="browser-error"
+      />
+    );
+  } else {
+    const listProps = {
+      data: visible,
+      provider,
+      bucketName,
+      selecting: selection.selecting,
+      selected: selection.selected,
+      header: toolbar,
+      empty,
+      refreshing: listing.refreshing,
+      onRefresh: refresh,
+      initialScrollOffset: scrollOffsets.current.get(path),
+      onScrollOffset,
+      onPress: onItemPress,
+      onLongPress: onItemLongPress,
+      onMore: openActions,
+    };
+    content =
+      prefs.viewMode === 'list' ? (
+        <FileListView key={`list|${path}`} {...listProps} />
+      ) : (
+        <GridView key={`grid|${path}`} {...listProps} viewMode={prefs.viewMode} showTitles={prefs.showNamesInGrid} />
+      );
   }
+
+  const deleteCopy = deleteRequest ? deleteConfirmation(deleteRequest.items, deleteRequest.counts) : null;
+  const siblingNames = items.map((i) => i.name);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <IconButton 
-          icon="arrow-left" 
-          size={24} 
-          onPress={pathHistory.length > 0 ? navigateBack : undefined}
-          disabled={pathHistory.length === 0}
-          style={styles.backButton} 
-        />
-        <Text style={styles.headerTitle}>{bucketName}</Text>
-        <IconButton
-          icon="home"
-          size={22}
-          onPress={onBack}
-          style={styles.homeButton}
-        />
-        <Button
-          mode={isMultiSelect ? 'contained' : 'outlined'}
-          onPress={() => {
-            console.log(`Multi-select toggled. Was: ${isMultiSelect}, now will be: ${!isMultiSelect}`);
-            setIsMultiSelect(v => !v);
-            setSelectedKeys([]);
-            console.log('Selected keys cleared');
-          }}
-          style={{ marginLeft: 8 }}
+    <View style={styles.fill}>
+      <View
+        style={styles.fill}
+        importantForAccessibility={detailsItem ? 'no-hide-descendants' : 'auto'}
+        aria-hidden={detailsItem ? true : undefined}
+      >
+        <Screen
+          header={header}
+          banner={banner}
+          footer={footer}
+          background="base"
+          padded={false}
+          width={grid ? 'wide' : 'readable'}
         >
-          {isMultiSelect ? 'Cancel Selection' : 'Multiple Selection'}
-        </Button>
-        {isMultiSelect && (
-          <>
-            <Button
-              mode="contained"
-              onPress={() => {
-                console.log(`Copy button pressed with ${selectedKeys.length} selected items:`, selectedKeys);
-                handleCopySelected();
-              }}
-              disabled={selectedKeys.length === 0}
-              style={{ marginLeft: 8, backgroundColor: '#4CAF50' }}
-            >
-              Copy Selection ({selectedKeys.length})
-            </Button>
-            <Button
-              mode="contained"
-              onPress={() => {
-                console.log(`Delete button pressed with ${selectedKeys.length} selected items:`, selectedKeys);
-                handleDeleteSelected();
-              }}
-              disabled={selectedKeys.length === 0}
-              style={{ marginLeft: 8, backgroundColor: '#FF5252' }}
-            >
-              Delete Selection ({selectedKeys.length})
-            </Button>
-          </>
-        )}
+          {content}
+        </Screen>
       </View>
-      
-      <View style={styles.bucketContentHeader}>
-        <View style={styles.headerRightActions}>
-          {/* Copy current path button */}
-          <IconButton
-            icon="content-copy"
-            size={20}
-            onPress={copyCurrentPath}
-            style={styles.copyPathButton}
-          />
-          
-          {/* View mode toggle buttons */}
-          <IconButton
-            icon="view-list"
-            size={20}
-            selected={viewMode === 'list'}
-            onPress={() => setViewMode('list')}
-            style={[styles.viewToggleButton, viewMode === 'list' && styles.selectedViewButton]}
-          />
-          <IconButton
-            icon="view-grid"
-            size={20}
-            selected={viewMode === 'grid2'}
-            onPress={() => setViewMode('grid2')}
-            style={[styles.viewToggleButton, viewMode === 'grid2' && styles.selectedViewButton]}
-          />
-          <IconButton
-            icon="apps"
-            size={20}
-            selected={viewMode === 'grid3'}
-            onPress={() => setViewMode('grid3')}
-            style={[styles.viewToggleButton, viewMode === 'grid3' && styles.selectedViewButton]}
-          />
-          
-          {/* Title visibility toggle for grid view */}
-          {(viewMode === 'grid2' || viewMode === 'grid3') && (
-            <IconButton
-              icon={showTitlesInGrid ? "eye" : "eye-off"}
-              size={20}
-              onPress={() => setShowTitlesInGrid(!showTitlesInGrid)}
-              style={styles.titleToggleButton}
-            />
-          )}
-          
-          {currentPath && (
-            <IconButton 
-              icon="arrow-up" 
-              size={24} 
-              onPress={navigateBack}
-              style={styles.upButton}
-            />
-          )}
-        </View>
-      </View>
-      
-      {renderPathBreadcrumb()}
-      
-      {loading && !refreshing ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" />
-          <Text style={styles.loadingText}>Loading bucket contents...</Text>
-        </View>
-      ) : error ? (
-        renderErrorCard()
-      ) : objects.length === 0 ? (
-        <Card style={styles.emptyCard}>
-          <Card.Content style={styles.emptyContent}>
-            <Text style={styles.emptyText}>This folder is empty</Text>
-            {currentPath ? (
-              <Text style={styles.emptySubtext}>
-                Upload files to this folder or navigate to a different folder
-              </Text>
-            ) : (
-              <Text style={styles.emptySubtext}>
-                Your bucket appears to be empty. Upload files to see them here.
-              </Text>
-            )}
-          </Card.Content>
-        </Card>
-      ) : (
-        viewMode === 'list' ? (
-          <FlatList
-            data={objects}
-            renderItem={renderItem}
-            keyExtractor={(item) => item.key}
-            contentContainerStyle={styles.list}
-            refreshControl={
-              <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-            }
-          />
-        ) : (
-          <GridView
-            data={objects}
+
+      <ActionSheet
+        visible={actionsVisible}
+        onDismiss={() => setActionsVisible(false)}
+        title={actionTarget?.name}
+        message={actionMessage}
+        actions={itemActions}
+        testID="item-actions"
+      />
+      <ActionSheet
+        visible={addVisible}
+        onDismiss={() => setAddVisible(false)}
+        title={`Add to “${currentLabel}”`}
+        message={
+          clipboardData && clipItems.length
+            ? `Clipboard: ${describeItems(clipItems)}, ${clipboardSource(clipboardData, 'from')}`
+            : undefined
+        }
+        actions={addActions}
+        testID="add-actions"
+      />
+      <ActionSheet
+        visible={moreVisible}
+        onDismiss={() => setMoreVisible(false)}
+        title={currentLabel}
+        actions={moreActions}
+        testID="more-actions"
+      />
+      <OptionSheet<SortKey>
+        visible={sortVisible}
+        onDismiss={() => setSortVisible(false)}
+        title="Sort By"
+        value={prefs.sort.key}
+        options={SORT_KEYS.map((key) => ({
+          value: key,
+          label: SORT_NAMES[key],
+          description:
+            key === prefs.sort.key
+              ? `${describeDirection(prefs.sort)} · choose again to reverse`
+              : key === 'kind'
+                ? 'Folders, then files by type'
+                : describeDirection({ key, ascending: DEFAULT_ASCENDING[key] }),
+        }))}
+        onSelect={(key) => setPrefs({ sort: nextSortOrder(prefs.sort, key) })}
+      />
+
+      <PromptDialog
+        visible={newFolderVisible}
+        title="New Folder"
+        message={`In “${currentLabel}”`}
+        placeholder="Folder name"
+        confirmLabel="Create"
+        autoCapitalize="none"
+        validate={(value) =>
+          // While it fades out, the new folder is already a sibling: don't flash "already exists".
+          newFolderVisible ? validateName(value, { siblings: siblingNames, folder: path, isFolder: true }) : null
+        }
+        onSubmit={(name) => {
+          setNewFolderVisible(false);
+          ops.createFolder(name);
+        }}
+        onCancel={() => setNewFolderVisible(false)}
+        testID="new-folder-dialog"
+      />
+      <PromptDialog
+        visible={renameVisible}
+        title={renameTarget?.isFolder ? 'Rename Folder' : 'Rename File'}
+        initialValue={renameTarget?.name ?? ''}
+        // Files: the name without its extension. Folders: the whole name (a dot there is not an extension).
+        selectBaseName={!renameTarget?.isFolder || !renameTarget.name.includes('.')}
+        confirmLabel="Rename"
+        validate={(value) =>
+          renameTarget && renameVisible
+            ? validateName(value, {
+                siblings: siblingNames,
+                folder: path,
+                isFolder: renameTarget.isFolder,
+                currentName: renameTarget.name,
+              })
+            : null
+        }
+        onSubmit={(name) => {
+          setRenameVisible(false);
+          if (renameTarget) ops.rename(renameTarget, name);
+        }}
+        onCancel={() => setRenameVisible(false)}
+        testID="rename-dialog"
+      />
+      <ConfirmDialog
+        visible={!!deleteRequest?.visible}
+        title={deleteCopy?.title ?? ''}
+        message={deleteCopy?.message}
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => {
+          if (!deleteRequest) return;
+          const targets = deleteRequest.items;
+          setDeleteRequest({ ...deleteRequest, visible: false });
+          if (selection.selecting) selection.end();
+          ops.remove(targets);
+        }}
+        onCancel={() => setDeleteRequest((d) => (d ? { ...d, visible: false } : d))}
+        onClosed={() => setDeleteRequest((d) => (d && !d.visible ? null : d))}
+        testID="delete-dialog"
+      />
+
+      {detailsItem ? (
+        <View style={StyleSheet.absoluteFill}>
+          <ObjectDetails
             provider={provider}
             bucketName={bucketName}
-            selectedKeys={selectedKeys}
-            isMultiSelect={isMultiSelect}
-            viewMode={viewMode}
-            showTitles={showTitlesInGrid}
-            refreshing={refreshing}
-            onItemPress={handleItemPress}
-            onItemSelect={handleItemSelect}
-            onRefresh={handleRefresh}
+            object={detailsItem}
+            onBack={() => {
+              setDetailsItem(null);
+              listing.reload();
+            }}
           />
-        )
-      )}
-      
-      {renderCreateFolderModal()}
-      {renderRenameModal()}
-      {renderUploadProgress()}
-      {renderActionButton()}
-      {renderDeleteConfirmationModal()}
-
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  fill: {
     flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  backButton: {
-    margin: 0,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    flex: 1,
-  },
-  bucketContentHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    marginBottom: 8,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  upButton: {
-    margin: 0,
-  },
-  breadcrumb: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
-    flexWrap: 'wrap',
-  },
-  breadcrumbItem: {
-    padding: 4,
-  },
-  breadcrumbText: {
-    color: '#2196F3',
-  },
-  breadcrumbSeparator: {
-    marginHorizontal: 4,
-    opacity: 0.5,
-  },
-  breadcrumbCurrent: {
-    fontWeight: '500',
-    flex: 1,
-  },
-  list: {
-    paddingBottom: 16,
-  },
-  listItem: {
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#e0e0e0',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 32,
-  },
-  loadingText: {
-    marginTop: 8,
-    opacity: 0.7,
-  },
-  errorCard: {
-    marginTop: 16,
-  },
-  errorContent: {
-    alignItems: 'center',
-    paddingVertical: 24,
-  },
-  errorText: {
-    color: 'red',
-    marginBottom: 16,
-    textAlign: 'center',
-  },
-  retryButton: {
-    flex: 1,
-    marginRight: 8,
-  },
-  emptyCard: {
-    marginTop: 16,
-  },
-  emptyContent: {
-    alignItems: 'center',
-    paddingVertical: 32,
-  },
-  emptyText: {
-    fontSize: 16,
-    fontWeight: '500',
-    marginBottom: 8,
-  },
-  emptySubtext: {
-    textAlign: 'center',
-    opacity: 0.7,
-  },
-  debugInfo: {
-    marginTop: 16,
-    padding: 12,
-    backgroundColor: '#f5f5f5',
-    borderRadius: 8,
-    marginBottom: 16,
-  },
-  debugTitle: {
-    fontWeight: 'bold',
-    marginBottom: 8,
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 8,
-  },
-  browseButton: {
-    flex: 1,
-    marginLeft: 8,
-  },
-  modalContainer: {
-    backgroundColor: 'white',
-    padding: 20,
-    margin: 20,
-    borderRadius: 8,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 16,
-  },
-  input: {
-    marginBottom: 16,
-  },
-  modalButton: {
-    flex: 1,
-    marginHorizontal: 4,
-  },
-  progressBar: {
-    marginVertical: 16,
-  },
-  progressText: {
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  progressSubtext: {
-    textAlign: 'center',
-    marginTop: 4,
-    fontSize: 12,
-    opacity: 0.7,
-  },
-  modalText: {
-    marginBottom: 20,
-    lineHeight: 20,
-  },
-  highlightText: {
-    fontWeight: 'bold',
-  },
-  deleteButton: {
-    backgroundColor: '#FF5252',
-  },
-  homeButton: {
-    marginLeft: 8,
-  },
-  headerRightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  viewToggleButton: {
-    margin: 0,
-    marginHorizontal: 2,
-  },
-  selectedViewButton: {
-    backgroundColor: '#E3F2FD',
-  },
-  copyPathButton: {
-    margin: 0,
-    marginRight: 8,
-  },
-  titleToggleButton: {
-    margin: 0,
-    marginHorizontal: 4,
   },
 });
 
-export default ProviderDetails; 
+export default ProviderDetails;

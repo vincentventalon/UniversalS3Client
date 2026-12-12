@@ -227,6 +227,9 @@ const useSheetStyles = makeStyles((t) => ({
   },
   sheet: {
     overflow: 'hidden',
+    // Lets a tall sheet give way to the keyboard (KeyboardAvoidingView padding) instead of
+    // pushing its header off the top of the screen.
+    flexShrink: 1,
     ...continuousCorners,
   },
   grabberZone: {

@@ -98,7 +98,7 @@ Grid sizing: `const { columns, itemWidth } = getGridColumns(contentWidth, 104, s
 <Header title="2 Selected" left={<HeaderButton title="Select All" onPress={…} />} right={<HeaderButton title="Done" emphasized onPress={…} />} />
 ```
 
-The title stays centred whatever the side widths. Keep 1 to 3 right actions. Put overflow actions in an `ActionSheet` behind `dots-horizontal-circle-outline`. No FABs.
+The title stays centred whatever the side widths. For a file name as title, pass `titleMiddleEllipsis` (keeps the extension visible on iOS). Keep 1 to 3 right actions. Put overflow actions in an `ActionSheet` behind `dots-horizontal-circle-outline`. No FABs.
 
 ## Lists
 
@@ -165,7 +165,7 @@ Tints: `colors.fileKind[kind].fg / .bg`.
 <Switch value={on} onValueChange={setOn} accessibilityLabel="Show file names" />
 <Chip label="Images" icon="file-image-outline" selected={f} onPress={…} />   // lay out chips in a wrapping row
 <Badge label={3} tone="accent" filled />   <Badge label="Read-only" />         // tone accent|neutral|destructive|success|warning
-<Breadcrumbs segments={[{ key: '', label: bucket }, { key: 'a/', label: 'a' }]} onPress={(i) => …} />
+<Breadcrumbs segments={[{ key: '', label: bucket }, { key: 'a/', label: 'a' }]} onPress={(i) => …} maxSegmentWidth={160} />
 ```
 
 Button sizes: `small` 34pt (touch area extended to 44), `medium` 44, `large` 50. In a column a Button stretches.
@@ -182,6 +182,8 @@ In a centred column or a row it sizes to its content. Use `style={{ flex: 1 }}` 
 <SelectField label="Region" value={region} options={regions /* {value,label,description?} */}
   onChange={setRegion} placeholder="Select a region" error={errors.region} />   // searchable sheet when > 8 options
 ```
+
+An option may carry `leading` (any node, e.g. a brand tile) instead of `icon`; it shows in the option list only.
 
 `TextField` passes through TextInput props (`keyboardType`, `autoComplete`, `textContentType`…). `secure`/`mono`
 turn off autocapitalise and autocorrect. Validate on submit, then live once a field is touched. Errors go under the
@@ -244,7 +246,7 @@ are drawn under open Modals, so show them after closing a sheet (from `onClosed`
 <Banner tone="error" title="Couldn't connect" message={msg} />                     // tone info|success|warning|error, action, onDismiss
 <OfflineBanner visible={isOffline} />                                                // put in <Screen banner>
 <ProgressBanner title="Uploading 3 files" subtitle="photo.jpg · 1 of 3" progress={0.42} onCancel={cancel} />
-<ProgressBanner title="2 of 3 uploads failed" status="error" onDismiss={…} />
+<ProgressBanner title="2 of 3 uploads failed" status="error" onDismiss={…} action={{ label: 'Retry Failed', onPress: retry }} />
 <ProgressBar progress={0.3} />   <ProgressBar />   // no progress = indeterminate
 ```
 
@@ -259,7 +261,7 @@ are drawn under open Modals, so show them after closing a sheet (from `onClosed`
 - `separator`, `border`. Accent: `accent` (text/icons), `accentFill` + `onAccent` (filled), `accentTint` (soft bg).
 - Status: `destructive`/`destructiveFill`/`destructiveTint`, `success`/`successTint`, `warning`/`warningTint`.
 - Fills: `fillPressed`, `fillHover`, `fillSelected`, `fillSecondary`, `fillDisabled`. Also `overlay`, `skeleton`, `inverse*` (toasts).
-- `fileKind[kind].fg/.bg`. `syntax.key/string/number/keyword/comment/punctuation` for the JSON/YAML/text viewers.
+- `fileKind[kind].fg/.bg`. `hues[hue].fg/.bg` (`Hue`: orange, red, pink, purple, indigo, blue, teal, green, gray) for brand-coded tiles such as provider monograms, never for status. `syntax.key/string/number/keyword/comment/punctuation` for the JSON/YAML/text viewers.
 - Typography (`<Text variant>`): `largeTitle 34 bold`, `title1 28 bold`, `title2 22 bold`, `title3 20 semibold`,
   `headline 17 semibold`, `body 17`, `callout 16`, `subhead 15`, `footnote 13`, `caption1 12`, `caption2 11`.
   Text also takes `color` (`primary|secondary|tertiary|accent|destructive|success|warning|onAccent|inverse`),

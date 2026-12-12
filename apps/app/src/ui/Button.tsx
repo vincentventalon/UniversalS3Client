@@ -270,6 +270,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    // A long label truncates instead of overflowing a centred column.
+    maxWidth: '100%',
     ...continuousCorners,
   },
   leading: {
