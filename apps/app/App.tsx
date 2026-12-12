@@ -3,8 +3,9 @@ import './src/utils/polyfills';
 
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View, Alert, SafeAreaView, StatusBar, ActivityIndicator } from 'react-native';
-import { Provider as PaperProvider, Text, Portal, Modal, FAB, Appbar } from 'react-native-paper';
+import { Text, Portal, Modal, FAB, Appbar } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { UIProvider } from './src/ui';
 import ProviderForm from './src/components/ProviderForm';
 import ProviderList from './src/components/ProviderList';
 import ProviderDetails from './src/components/ProviderDetails';
@@ -296,7 +297,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <PaperProvider>
+      <UIProvider>
         <ClipboardProvider>
           {showSettings ? (
             <View style={styles.fullScreen}>
@@ -315,7 +316,7 @@ export default function App() {
             </SafeAreaView>
           )}
         </ClipboardProvider>
-      </PaperProvider>
+      </UIProvider>
     </SafeAreaProvider>
   );
 }
