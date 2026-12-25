@@ -33,3 +33,15 @@ so anything read sooner is noise.
 `appName`, `appRegions` and `connect` in each provider file describe the app's presets. When
 `apps/app/src/config/providers.ts` changes (regions added, the Vultr hostnames fixed, the Azure entry removed), update
 the matching provider file in the same change.
+
+## After the next app release
+
+The same day, three defects found while checking the pages against the app were fixed in `apps/app` (see the
+"Unreleased" section of `apps/app/CHANGELOG.md`): the Vultr region list (real cluster names), the missing regions of
+AWS, Backblaze B2, Wasabi, DigitalOcean Spaces, Scaleway, IBM Cloud and Oracle Cloud, and the connectivity check that
+called a Google address. They reach users with the next App Store release, not before.
+
+The site describes the app people can install. So on the day that release is live, and not earlier, update
+`appRegions` and `connect` (and for Vultr `appName`, the quirk and the fix that mention the Vultr entry) in
+`vultr.ts`, `aws-s3.ts`, `backblaze-b2.ts`, `wasabi.ts`, `digitalocean-spaces.ts`, `scaleway.ts`, `ibm-cloud.ts` and
+`oracle-cloud.ts`.

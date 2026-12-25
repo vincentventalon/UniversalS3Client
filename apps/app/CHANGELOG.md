@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses [Calendar Versioning](https://calver.org/) (YY.M.MICRO).
 
+## [Unreleased]
+
+### Fixed
+- **Vultr**: the region list now holds Vultr's real clusters (`ewr1`, `lax1`, `sgp1`…). The former codes (`ewr`, `lax`, `fra`…) built host names without the cluster number, which do not resolve, so the Vultr entry could not connect
+- **Privacy**: the app no longer calls a Google address every minute to check connectivity (the default of the network-status library). The offline banner works as before
+
+### Added
+- **More regions**: AWS (Taipei, New Zealand, Thailand, Chile), Backblaze B2 (us-west-000, us-west-004, us-east-005, ca-east-006), Wasabi (16 regions), DigitalOcean Spaces (13 regions), Scaleway (Milan), IBM Cloud (22 locations), Oracle Cloud (44 regions)
+
 ## [26.5.1] - 2026-05-17
 
 ### Fixed
