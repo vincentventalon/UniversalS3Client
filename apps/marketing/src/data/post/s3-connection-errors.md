@@ -5,11 +5,9 @@ title: 'S3 Connection Errors Explained: SignatureDoesNotMatch, AccessDenied, Inv
 excerpt: 'What each S3 error code really means and what to check first, on AWS and on S3-compatible providers: wrong key, wrong secret, wrong region, wrong endpoint, missing permission, and the checksum change that broke uploads in 2025.'
 tags:
   - s3
-  - troubleshooting
-  - errors
-  - s3-compatible
   - tutorial
 metadata:
+  ignoreTitleTemplate: true
   title: 'S3 Errors Explained: SignatureDoesNotMatch, AccessDenied & More'
   description: 'Fix S3 errors fast: InvalidAccessKeyId, SignatureDoesNotMatch, AccessDenied, NoSuchBucket, wrong region and checksum failures, provider by provider.'
   canonical: https://universals3client.com/blog/s3-connection-errors

@@ -5,11 +5,9 @@ title: 'S3 Presigned URLs: How They Work, Expiry Limits and Security'
 excerpt: 'A presigned URL lets anyone download one private S3 object until the link expires. How the signature works, how to create one, the 7-day limit and its exceptions, and what to check when a link returns 403.'
 tags:
   - s3
-  - presigned-urls
-  - security
-  - sharing
   - tutorial
 metadata:
+  ignoreTitleTemplate: true
   title: 'S3 Presigned URLs Explained: Create, Expiry Limits, Security'
   description: 'How S3 presigned URLs work, how to create one with the CLI, an SDK or a phone, the 7-day expiry limit per provider, how to revoke a link and how to fix a 403.'
   canonical: https://universals3client.com/blog/s3-presigned-urls

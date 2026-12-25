@@ -60,7 +60,7 @@ aws s3 ls s3://my-bucket \\
     {
       feature: 'Versioning',
       support: 'yes',
-      note: 'B2 keeps earlier versions of a file by default. What is kept, and for how long, is the bucket’s Lifecycle Settings.',
+      note: 'Buckets are always versioned. What is kept, and for how long, is decided by the bucket’s Lifecycle Settings.',
     },
     { feature: 'Lifecycle rules', support: 'yes', note: 'Through the S3 API or the bucket’s Lifecycle Settings.' },
     {
@@ -85,7 +85,7 @@ aws s3 ls s3://my-bucket \\
   ],
   quirks: [
     'The <strong>master application key does not work</strong> with the S3-compatible API. Create a standard application key.',
-    'B2 keeps earlier versions unless the bucket’s Lifecycle Settings say “Keep only the last version of the file”. Files you delete or overwrite from an S3 client can therefore stay in the bucket as hidden versions, and keep counting towards storage.',
+    'B2 buckets are always versioned. Overwriting a file keeps the previous version, and deleting a file by name removes only its most recent version: older versions continue to exist until the bucket’s Lifecycle Settings remove them (“Keep only the last version of the file”).',
     'Only SigV4 over HTTPS is accepted. Very old tools that sign with SigV2 fail.',
     'An account has one region. To use another region you need another Backblaze account, with its own keys and endpoint.',
   ],
@@ -104,7 +104,7 @@ aws s3 ls s3://my-bucket \\
     },
     {
       problem: 'Storage doesn’t go down after deleting',
-      fix: 'The deleted files still exist as hidden versions. Set the bucket’s Lifecycle Settings to keep only the last version, or add a rule that deletes hidden versions after a number of days.',
+      fix: 'Older versions of the files still exist. Set the bucket’s Lifecycle Settings to “Keep only the last version of the file”, or to keep prior versions for a number of days only.',
     },
   ],
   faq: [
@@ -126,7 +126,7 @@ aws s3 ls s3://my-bucket \\
     },
     {
       q: 'Do deleted files really disappear from B2?',
-      a: 'Not always. B2 keeps earlier versions by default, so a file deleted from an S3 client can remain as a hidden version. The bucket’s Lifecycle Settings decide whether hidden versions are kept or removed.',
+      a: 'Not always. B2 buckets are always versioned: deleting a file by name removes its most recent version, and older versions continue to exist. If the file had been overwritten, an earlier version takes its place. The bucket’s Lifecycle Settings decide how long old versions are kept.',
     },
     {
       q: 'Can I check my backups on B2 from my phone?',

@@ -9,14 +9,14 @@ export const oracleCloud: Provider = {
   metaDescription:
     'Free, open-source Oracle Cloud Object Storage client for iPhone, iPad and Mac. Setup guide for the S3 Compatibility API: Customer Secret Key, namespace, region.',
   overview: [
-    'OCI Object Storage has a native API and, next to it, an <strong>Amazon S3 Compatibility API</strong>. Its endpoint contains two things you have to know: your tenancy’s Object Storage <strong>namespace</strong> and the <strong>region</strong> of the bucket, as in <code>https://&lt;namespace&gt;.compat.objectstorage.&lt;region&gt;.oraclecloud.com</code>.',
+    'OCI Object Storage has a native API and, next to it, an <strong>Amazon S3 Compatibility API</strong>. Its endpoint contains two things you have to know: your tenancy’s Object Storage <strong>namespace</strong> and the <strong>region</strong> of the bucket, as in <code>https://&lt;namespace&gt;.compat.objectstorage.&lt;region&gt;.oci.customer-oci.com</code>.',
     'S3 clients authenticate with a <strong>Customer Secret Key</strong>, a pair generated in your user profile. OCI’s regular API signing keys (the PEM files used by the OCI CLI) don’t work here. One more thing to know: the S3 API only sees buckets in the compartment designated for it, the root compartment unless an administrator chose another one.',
   ],
-  endpoint: 'https://{namespace}.compat.objectstorage.{region}.oraclecloud.com',
+  endpoint: 'https://{namespace}.compat.objectstorage.{region}.oci.customer-oci.com',
   signingRegion: 'The OCI region identifier, for example eu-frankfurt-1',
   regions: '44 commercial regions (us-ashburn-1, eu-frankfurt-1, ap-tokyo-1, sa-saopaulo-1…)',
   appRegions:
-    'The region list has 11 of them: Ashburn, Phoenix, Amsterdam, Frankfurt, Zurich, Mumbai, Seoul, Sydney, Tokyo, Toronto and São Paulo. For any other region, choose <strong>MinIO</strong> (the app’s generic S3 entry), enter <code>&lt;namespace&gt;.compat.objectstorage.&lt;region&gt;.oraclecloud.com</code> as the server and the region identifier in the Region field.',
+    'The region list has 11 of them: Ashburn, Phoenix, Amsterdam, Frankfurt, Zurich, Mumbai, Seoul, Sydney, Tokyo, Toronto and São Paulo. For any other region, choose <strong>MinIO</strong> (the app’s generic S3 entry), enter <code>&lt;namespace&gt;.compat.objectstorage.&lt;region&gt;.oci.customer-oci.com</code> as the server and the region identifier in the Region field.',
   storage: '$0.0255 per GB-month (Standard), first 10 GB free',
   egress: 'First 10 TB per month free, then from $0.0085 per GB (North America, Europe)',
   pricing: [
@@ -57,7 +57,7 @@ Allow group S3AppUsers to manage objects in compartment storage
   cli: `export AWS_ACCESS_KEY_ID=<access key>
 export AWS_SECRET_ACCESS_KEY=<secret key>
 aws s3 ls s3://my-bucket \\
-  --endpoint-url https://<namespace>.compat.objectstorage.eu-frankfurt-1.oraclecloud.com \\
+  --endpoint-url https://<namespace>.compat.objectstorage.eu-frankfurt-1.oci.customer-oci.com \\
   --region eu-frankfurt-1`,
   compat: [
     {
@@ -87,18 +87,18 @@ aws s3 ls s3://my-bucket \\
   ],
   quirks: [
     'S3 credentials are <strong>Customer Secret Keys</strong>. API signing keys, auth tokens and the OCI CLI config don’t work with the S3 endpoint.',
-    'The S3 API works in one compartment per tenancy, the root compartment by default. An administrator can change it under Tenancy details → “Amazon S3 Compatibility API Designated Compartment”. Buckets elsewhere are invisible to S3 clients.',
+    'The S3 API works in one compartment per tenancy, the root compartment by default. An administrator can designate another one for the S3 Compatibility API. Buckets elsewhere are invisible to S3 clients.',
     'The endpoint embeds the namespace, which is not your tenancy name: it is an auto-generated string, the same for every region.',
-    'Oracle now documents the endpoint under the domain <code>oci.customer-oci.com</code>; the <code>oraclecloud.com</code> form that the app builds is the earlier one.',
+    'Oracle documents the endpoint under the domain <code>oci.customer-oci.com</code>. The app builds the earlier <code>oraclecloud.com</code> form of the same address, which Oracle still serves.',
   ],
   fixes: [
     {
       problem: 'Bucket not found, though it exists',
-      fix: 'The bucket is outside the compartment designated for the S3 API. Either move it, or have an administrator change the designated compartment in Tenancy details.',
+      fix: 'The bucket is outside the compartment designated for the S3 API. Either create the bucket there, or have an administrator designate its compartment for the S3 Compatibility API.',
     },
     {
       problem: 'Couldn’t reach the server',
-      fix: 'The namespace is wrong. Copy it from Tenancy details (“Object storage namespace”) or from a bucket’s details: it is not the tenancy name.',
+      fix: 'The namespace is wrong. Copy it from the Tenancy details page or from a bucket’s details: it is not the tenancy name.',
     },
     {
       problem: 'Access key not recognised',

@@ -7,10 +7,10 @@ excerpt: 'What actually matters when you run S3 buckets: private by default, key
 tags:
   - s3
   - aws
-  - security
-  - costs
+  - optimization
   - best-practices
 metadata:
+  ignoreTitleTemplate: true
   title: 'S3 Bucket Best Practices: Security, Costs, Lifecycle (2026)'
   description: 'A practical S3 checklist: private buckets, least-privilege keys, encryption, versioning with lifecycle rules, storage classes and cost traps.'
   canonical: https://universals3client.com/blog/s3-best-practices
@@ -125,7 +125,7 @@ The last line deserves its own mention. A multipart upload that is interrupted l
 Versioning is not the same everywhere:
 
 - **Cloudflare R2** has no versioning: a deleted or overwritten object is gone. Keep a second copy of anything precious.
-- **Backblaze B2** keeps earlier versions by default. A file deleted from an S3 client can remain as a hidden version until the bucket's Lifecycle Settings say otherwise.
+- **Backblaze B2** buckets are always versioned. Deleting a file removes its latest version only, and older versions stay until the bucket's Lifecycle Settings say otherwise.
 - **Wasabi** bills each object for at least 90 days, so expiring versions after 30 days saves nothing there.
 - **Linode** supports versioning only on its newer endpoint types.
 

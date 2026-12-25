@@ -166,26 +166,34 @@ const listJsonLd = {
     title="S3 endpoints and regions, provider by provider"
     intro="The two values every S3 client asks for. The endpoint is where requests go; the region is what they are signed with."
   >
-    <div class="panel overflow-x-auto">
-      <table class="w-full text-left text-sm">
-        <thead>
+    <div class="panel sm:overflow-x-auto">
+      <table class="block w-full text-left text-sm sm:table">
+        <thead class="hidden sm:table-header-group">
           <tr class="border-b border-line font-mono text-xs uppercase tracking-wide text-muted">
             <th scope="col" class="px-5 py-3 font-normal">Provider</th>
             <th scope="col" class="px-5 py-3 font-normal">S3 endpoint</th>
             <th scope="col" class="px-5 py-3 font-normal">Region to sign with</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-line">
+        <tbody class="block divide-y divide-line sm:table-row-group">
           {
             providers.map((provider) => (
-              <tr>
-                <th scope="row" class="whitespace-nowrap px-5 py-3 align-top font-medium">
+              <tr class="block px-5 py-3 sm:table-row sm:p-0">
+                <th
+                  scope="row"
+                  class="block font-medium sm:table-cell sm:whitespace-nowrap sm:px-5 sm:py-3 sm:align-top"
+                >
                   <a href={`/gui/${provider.slug}`} class="text-heading hover:text-primary">
                     {provider.name}
                   </a>
                 </th>
-                <td class="break-all px-5 py-3 align-top font-mono text-xs text-default">{provider.endpoint}</td>
-                <td class="min-w-[14rem] px-5 py-3 align-top text-muted">{provider.signingRegion}</td>
+                <td class="mt-1 block break-all font-mono text-xs text-default sm:mt-0 sm:table-cell sm:px-5 sm:py-3 sm:align-top">
+                  {provider.endpoint}
+                </td>
+                <td class="mt-1 block text-muted sm:mt-0 sm:table-cell sm:min-w-[14rem] sm:px-5 sm:py-3 sm:align-top">
+                  <span class="font-mono text-xs uppercase sm:hidden">region · </span>
+                  {provider.signingRegion}
+                </td>
               </tr>
             ))
           }
@@ -201,26 +209,35 @@ const listJsonLd = {
     title="Storage and egress prices compared"
     intro={`List prices in ${PROVIDERS_REVIEWED_LABEL}, from each provider’s own pricing page. Request fees, minimum durations and free allowances are on each provider’s page.`}
   >
-    <div class="panel overflow-x-auto">
-      <table class="w-full text-left text-sm">
-        <thead>
+    <div class="panel sm:overflow-x-auto">
+      <table class="block w-full text-left text-sm sm:table">
+        <thead class="hidden sm:table-header-group">
           <tr class="border-b border-line font-mono text-xs uppercase tracking-wide text-muted">
             <th scope="col" class="px-5 py-3 font-normal">Provider</th>
             <th scope="col" class="px-5 py-3 font-normal">Storage</th>
             <th scope="col" class="px-5 py-3 font-normal">Egress</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-line">
+        <tbody class="block divide-y divide-line sm:table-row-group">
           {
             providers.map((provider) => (
-              <tr>
-                <th scope="row" class="whitespace-nowrap px-5 py-3 align-top font-medium">
+              <tr class="block px-5 py-3 sm:table-row sm:p-0">
+                <th
+                  scope="row"
+                  class="block font-medium sm:table-cell sm:whitespace-nowrap sm:px-5 sm:py-3 sm:align-top"
+                >
                   <a href={`/gui/${provider.slug}`} class="text-heading hover:text-primary">
                     {provider.name}
                   </a>
                 </th>
-                <td class="min-w-[14rem] px-5 py-3 align-top text-muted">{provider.storage}</td>
-                <td class="min-w-[14rem] px-5 py-3 align-top text-muted">{provider.egress}</td>
+                <td class="mt-1 block text-muted sm:mt-0 sm:table-cell sm:min-w-[14rem] sm:px-5 sm:py-3 sm:align-top">
+                  <span class="font-mono text-xs uppercase sm:hidden">storage · </span>
+                  {provider.storage}
+                </td>
+                <td class="mt-1 block text-muted sm:mt-0 sm:table-cell sm:min-w-[14rem] sm:px-5 sm:py-3 sm:align-top">
+                  <span class="font-mono text-xs uppercase sm:hidden">egress · </span>
+                  {provider.egress}
+                </td>
               </tr>
             ))
           }

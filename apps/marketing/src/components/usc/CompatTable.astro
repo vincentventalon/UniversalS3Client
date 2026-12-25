@@ -15,28 +15,35 @@ const tones: Record<Support, string> = {
 };
 ---
 
-<div class="panel overflow-x-auto">
-  <table class="w-full text-left text-sm">
-    <thead>
+<!-- A real table from the sm breakpoint up; below it each row stacks: feature and badge on one line, the note under them. -->
+<div class="panel sm:overflow-x-auto">
+  <table class="block w-full text-left text-sm sm:table">
+    <thead class="hidden sm:table-header-group">
       <tr class="border-b border-line font-mono text-xs uppercase tracking-wide text-muted">
         <th scope="col" class="px-5 py-3 font-normal">S3 feature</th>
         <th scope="col" class="px-3 py-3 font-normal">Supported</th>
         <th scope="col" class="px-5 py-3 font-normal">Notes</th>
       </tr>
     </thead>
-    <tbody class="divide-y divide-line">
+    <tbody class="block divide-y divide-line sm:table-row-group">
       {
         rows.map((row) => (
-          <tr>
-            <th scope="row" class="whitespace-nowrap px-5 py-3 align-top font-medium text-heading">
+          <tr class="block px-5 py-3 sm:table-row sm:p-0">
+            <th
+              scope="row"
+              class="inline font-medium text-heading sm:table-cell sm:whitespace-nowrap sm:px-5 sm:py-3 sm:align-top"
+            >
               {row.feature}
             </th>
-            <td class="px-3 py-3 align-top">
+            <td class="ml-2 inline sm:ml-0 sm:table-cell sm:px-3 sm:py-3 sm:align-top">
               <span class={`inline-block rounded border px-2 py-0.5 font-mono text-xs ${tones[row.support]}`}>
                 {labels[row.support]}
               </span>
             </td>
-            <td class="rich min-w-[16rem] px-5 py-3 align-top text-muted" set:html={row.note} />
+            <td
+              class="rich mt-1.5 block text-muted sm:mt-0 sm:table-cell sm:min-w-[16rem] sm:px-5 sm:py-3 sm:align-top"
+              set:html={row.note}
+            />
           </tr>
         ))
       }
