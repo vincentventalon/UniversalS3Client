@@ -1,0 +1,25 @@
+# Les tests d'une branche, sur les machines de la CI et plus sur le Mac
+# (2026-12-24, cockpit `_ops/conventions.md` § Tests) :
+#
+#   ~/Code/cockpit/_ops/verifier.sh <nom>   # pousse HEAD sur feature/<nom>, attend, dit vert ou rouge
+#
+# Rejoue les deux jobs de lint.yml, tel quel (app : lint et tests ; marketing : check et build).
+# Rien n'est déployé d'ici et aucun secret n'y passe.
+name: Tests de branche
+
+on:
+  push:
+    branches:
+      - "feature/**"
+
+# Un push plus récent sur la même branche remplace le run en cours.
+concurrency:
+  group: branche-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/lint.yml

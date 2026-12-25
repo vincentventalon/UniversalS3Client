@@ -6,9 +6,11 @@ on:
       - master
   pull_request:
   workflow_dispatch:
+  # Rejoué sur les branches feature/** par branche.yml.
+  workflow_call:
 
 concurrency:
-  group: lint-${{ github.ref }}
+  group: lint-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -49,3 +51,5 @@ jobs:
         run: npm install
       - name: Check (astro + eslint + prettier)
         run: npm run check
+      - name: Build
+        run: npm run build
