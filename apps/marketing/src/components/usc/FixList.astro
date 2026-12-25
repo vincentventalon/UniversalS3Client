@@ -1,0 +1,20 @@
+---
+import type { Fix } from '~/data/providers';
+
+export interface Props {
+  items: Fix[];
+}
+
+const { items } = Astro.props;
+---
+
+<div class="flex flex-col gap-3">
+  {
+    items.map((item) => (
+      <div class="panel px-5 py-4">
+        <h3 class="mb-1.5 font-semibold text-heading">{item.problem}</h3>
+        <p class="rich text-muted" set:html={item.fix} />
+      </div>
+    ))
+  }
+</div>

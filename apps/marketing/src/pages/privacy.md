@@ -1,5 +1,6 @@
 ---
 title: 'Privacy Policy'
+description: 'Privacy policy for the Universal S3 Client app and the universals3client.com website.'
 layout: '~/layouts/MarkdownLayout.astro'
 ---
 

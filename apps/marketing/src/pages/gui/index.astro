@@ -2,35 +2,123 @@
 import Layout from '~/layouts/PageLayout.astro';
 import Section from '~/components/usc/Section.astro';
 import CtaButtons from '~/components/usc/CtaButtons.astro';
-import { providers, type ProviderGroup } from '~/data/providers';
+import Faq from '~/components/usc/Faq.astro';
+import RelatedGuides from '~/components/usc/RelatedGuides.astro';
+import StructuredData from '~/components/usc/StructuredData.astro';
+import { azureBlob, providers, PROVIDERS_REVIEWED_LABEL, type ProviderGroup } from '~/data/providers';
 
 const metadata = {
-  title: 'S3 GUI for Every Provider — AWS, R2, Wasabi, B2 & 11 More',
+  title: 'S3 GUI for Every Provider — AWS, R2, Wasabi, B2 & 10 More',
   ignoreTitleTemplate: true,
   description:
-    'One free, open-source S3 client for 15 providers: AWS S3, Cloudflare R2, Hetzner, Wasabi, Backblaze B2, MinIO and more. Setup guides for each provider, on iPhone, iPad and Mac.',
+    'One free, open-source S3 client for 14 providers: AWS S3, Cloudflare R2, Backblaze B2, Wasabi, Hetzner, MinIO and more. Endpoints, prices and setup guides.',
 };
 
 const groups: { key: ProviderGroup; title: string; blurb: string }[] = [
   {
     key: 'hyperscaler',
-    title: 'Hyperscalers',
-    blurb: 'The big clouds — deep feature sets, regional sprawl, enterprise pricing.',
+    title: 'Large clouds',
+    blurb: 'Deep feature sets, dozens of regions, per-request pricing and paid egress.',
   },
   {
     key: 'independent',
     title: 'Independent clouds',
-    blurb: 'Simpler pricing, often cheaper egress — where most side projects live.',
+    blurb: 'Simpler pricing, cheap or free egress. Where most side projects and backups live.',
   },
   {
     key: 'selfhosted',
     title: 'Self-hosted',
-    blurb: 'Your hardware, your rules.',
+    blurb: 'Your hardware, your rules. The same entry connects any other S3-compatible server.',
   },
 ];
+
+const choices = [
+  {
+    need: 'The lowest price per terabyte',
+    answer:
+      '<a href="/gui/idrive-e2">IDrive e2</a> ($6 per TB-month), <a href="/gui/backblaze-b2">Backblaze B2</a> ($6.95) and <a href="/gui/wasabi">Wasabi</a> ($7.99). Wasabi bills every object for at least 90 days and at least 1 TB per account; the other two have no minimum duration.',
+  },
+  {
+    need: 'No egress bill',
+    answer:
+      '<a href="/gui/cloudflare-r2">Cloudflare R2</a> never charges for data transfer out. <a href="/gui/backblaze-b2">B2</a> and <a href="/gui/idrive-e2">e2</a> include egress up to three times what you store, <a href="/gui/wasabi">Wasabi</a> up to what you store, and <a href="/gui/oracle-cloud">Oracle Cloud</a> gives 10 TB a month.',
+  },
+  {
+    need: 'Data that stays in the EU',
+    answer:
+      '<a href="/gui/hetzner">Hetzner</a> (Germany, Finland) and <a href="/gui/scaleway">Scaleway</a> (France, Netherlands, Poland) are European companies with European data centres. Most other providers also have EU regions.',
+  },
+  {
+    need: 'A small flat monthly fee',
+    answer:
+      '<a href="/gui/digitalocean-spaces">DigitalOcean Spaces</a> and <a href="/gui/linode">Linode</a> start at $5 a month with 250 GB, <a href="/gui/hetzner">Hetzner</a> at €6.49 with a full terabyte.',
+  },
+  {
+    need: 'Storage next to the rest of your cloud',
+    answer:
+      '<a href="/gui/aws-s3">AWS S3</a>, <a href="/gui/google-cloud-storage">Google Cloud Storage</a>, <a href="/gui/oracle-cloud">Oracle Cloud</a> and <a href="/gui/ibm-cloud">IBM Cloud</a>: more expensive per gigabyte and for egress, but in the same network and IAM as your other services.',
+  },
+  {
+    need: 'Full control',
+    answer:
+      'A self-hosted server such as <a href="/gui/minio">MinIO</a>: no per-gigabyte bill, and the maintenance is yours.',
+  },
+];
+
+const faqItems = [
+  {
+    q: 'What does “S3-compatible” mean?',
+    a: 'That the storage service understands the same HTTP API as Amazon S3: the same requests to list, upload, copy and delete objects, signed the same way with an access key and a secret key. Any S3 client can then talk to it by changing the endpoint address.',
+  },
+  {
+    q: 'Which S3-compatible provider is the cheapest?',
+    a: 'In December 2026, per terabyte stored: IDrive e2 at $6, Backblaze B2 at $6.95 and Wasabi at $7.99 a month. The real bill also depends on egress, request fees and minimum durations, which is where the providers differ most.',
+  },
+  {
+    q: 'My provider isn’t in the list. Can I still connect?',
+    a: 'Yes, if it implements the S3 API. The MinIO entry of the app is a generic one: it takes any server address, with a port if needed, and an optional region. It also covers regions that a provider’s own entry doesn’t list.',
+  },
+  {
+    q: 'Do all these providers support presigned URLs?',
+    a: 'Yes, all the providers listed here do. A presigned URL is computed by the client from the secret key, and the service only has to verify the signature. The maximum lifetime is usually 7 days.',
+  },
+  {
+    q: 'Is the S3 API identical everywhere?',
+    a: 'The core is: listing, upload, multipart, copy, delete, presigned URLs. Around it, support varies: Cloudflare R2 has no versioning, Scaleway caps multipart uploads at 1,000 parts, Google Cloud Storage keeps its own formats for lifecycle and CORS. Each provider page has a compatibility table.',
+  },
+  {
+    q: 'Does Universal S3 Client work with Azure Blob Storage?',
+    a: 'No. Azure Blob Storage has its own API and does not accept S3 requests, so no S3 client can open it directly.',
+  },
+];
+
+const faqJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faqItems.map((item) => ({
+    '@type': 'Question',
+    name: item.q,
+    acceptedAnswer: { '@type': 'Answer', text: item.a },
+  })),
+};
+
+const listJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'ItemList',
+  name: 'S3-compatible storage providers supported by Universal S3 Client',
+  itemListElement: providers.map((provider, index) => ({
+    '@type': 'ListItem',
+    position: index + 1,
+    name: provider.name,
+    url: `https://universals3client.com/gui/${provider.slug}`,
+  })),
+};
 ---
 
 <Layout metadata={metadata}>
+  <StructuredData data={listJsonLd} />
+  <StructuredData data={faqJsonLd} />
+
   <!-- Hero -->
   <section class="mx-auto max-w-6xl px-4 pb-4 pt-12 md:px-6 md:pt-16">
     <p class="mb-3 font-mono text-sm text-primary">$ ls /gui</p>
@@ -38,8 +126,9 @@ const groups: { key: ProviderGroup; title: string; blurb: string }[] = [
       One S3 client for {providers.length} providers
     </h1>
     <p class="mb-7 max-w-3xl text-lg text-muted">
-      Anything that speaks the S3 API works with Universal S3 Client. Pick your provider below for a setup guide — where
-      the keys are created, which endpoint to use, and what to watch out for.
+      Anything that speaks the S3 API works with Universal S3 Client. Pick your provider for its setup guide: where the
+      keys are created, which endpoint and region to use, what its S3 API supports and what to check when the connection
+      fails.
     </p>
     <CtaButtons />
   </section>
@@ -70,10 +159,135 @@ const groups: { key: ProviderGroup; title: string; blurb: string }[] = [
     })
   }
 
+  <!-- Endpoints -->
+  <Section
+    id="endpoints"
+    kicker="cheat sheet"
+    title="S3 endpoints and regions, provider by provider"
+    intro="The two values every S3 client asks for. The endpoint is where requests go; the region is what they are signed with."
+  >
+    <div class="panel overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead>
+          <tr class="border-b border-line font-mono text-xs uppercase tracking-wide text-muted">
+            <th scope="col" class="px-5 py-3 font-normal">Provider</th>
+            <th scope="col" class="px-5 py-3 font-normal">S3 endpoint</th>
+            <th scope="col" class="px-5 py-3 font-normal">Region to sign with</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {
+            providers.map((provider) => (
+              <tr>
+                <th scope="row" class="whitespace-nowrap px-5 py-3 align-top font-medium">
+                  <a href={`/gui/${provider.slug}`} class="text-heading hover:text-primary">
+                    {provider.name}
+                  </a>
+                </th>
+                <td class="break-all px-5 py-3 align-top font-mono text-xs text-default">{provider.endpoint}</td>
+                <td class="min-w-[14rem] px-5 py-3 align-top text-muted">{provider.signingRegion}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </Section>
+
+  <!-- Prices -->
+  <Section
+    id="prices"
+    kicker="prices"
+    title="Storage and egress prices compared"
+    intro={`List prices in ${PROVIDERS_REVIEWED_LABEL}, from each provider’s own pricing page. Request fees, minimum durations and free allowances are on each provider’s page.`}
+  >
+    <div class="panel overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead>
+          <tr class="border-b border-line font-mono text-xs uppercase tracking-wide text-muted">
+            <th scope="col" class="px-5 py-3 font-normal">Provider</th>
+            <th scope="col" class="px-5 py-3 font-normal">Storage</th>
+            <th scope="col" class="px-5 py-3 font-normal">Egress</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {
+            providers.map((provider) => (
+              <tr>
+                <th scope="row" class="whitespace-nowrap px-5 py-3 align-top font-medium">
+                  <a href={`/gui/${provider.slug}`} class="text-heading hover:text-primary">
+                    {provider.name}
+                  </a>
+                </th>
+                <td class="min-w-[14rem] px-5 py-3 align-top text-muted">{provider.storage}</td>
+                <td class="min-w-[14rem] px-5 py-3 align-top text-muted">{provider.egress}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </Section>
+
+  <!-- Choose -->
+  <Section
+    kicker="choosing"
+    title="Which S3-compatible storage for which need"
+    intro="The app works the same with all of them. What changes is the bill and where the data sits."
+  >
+    <div class="grid gap-4 md:grid-cols-2">
+      {
+        choices.map((choice) => (
+          <div class="panel px-5 py-5">
+            <h3 class="mb-1.5 font-semibold text-heading">{choice.need}</h3>
+            <p class="rich text-sm text-muted" set:html={choice.answer} />
+          </div>
+        ))
+      }
+    </div>
+  </Section>
+
+  <!-- Generic + Azure -->
+  <Section kicker="everything else" title="Not in the list?">
+    <div class="grid gap-4 md:grid-cols-2">
+      <a href="/gui/minio" class="panel group flex flex-col px-5 py-5 transition-colors hover:border-primary">
+        <h3 class="mb-1.5 font-semibold text-heading group-hover:text-primary">Any other S3 endpoint</h3>
+        <p class="text-sm text-muted">
+          The MinIO entry of the app is the generic one: a server address, an optional region, a bucket and a key pair.
+          It connects self-hosted servers, smaller providers, and regions that a provider’s own entry doesn’t list.
+        </p>
+      </a>
+      <a
+        href={`/gui/${azureBlob.slug}`}
+        class="panel group flex flex-col px-5 py-5 transition-colors hover:border-primary"
+      >
+        <h3 class="mb-1.5 font-semibold text-heading group-hover:text-primary">{azureBlob.name}</h3>
+        <p class="text-sm text-muted">
+          Not S3-compatible: Azure has its own API, so no S3 client can open it. What that means, and the tools that do
+          browse blobs.
+        </p>
+      </a>
+    </div>
+  </Section>
+
+  <!-- Guides -->
+  <Section kicker="guides" title="Go further">
+    <RelatedGuides
+      slugs={['s3-connection-errors', 's3-presigned-urls', 's3-best-practices', 'host-static-website-s3-cloudfront']}
+    />
+  </Section>
+
+  <!-- FAQ -->
+  <Section kicker="faq" title="S3-compatible storage: questions and answers">
+    <div class="max-w-3xl">
+      <Faq items={faqItems} />
+    </div>
+  </Section>
+
   <!-- CTA -->
   <Section classes="text-center">
     <h2 class="mb-4 font-heading text-3xl font-bold tracking-tight text-heading md:text-4xl">
-      Fifteen consoles, one app
+      Fourteen consoles, one app
     </h2>
     <p class="mx-auto mb-7 max-w-2xl text-lg text-muted">
       Free and open source, on iPhone, iPad and Apple Silicon Macs. Your keys stay in your Keychain.

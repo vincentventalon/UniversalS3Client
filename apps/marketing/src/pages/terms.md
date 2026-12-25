@@ -1,5 +1,6 @@
 ---
 title: 'Terms of Service'
+description: 'Terms of service for the Universal S3 Client app and the universals3client.com website.'
 layout: '~/layouts/MarkdownLayout.astro'
 ---
 

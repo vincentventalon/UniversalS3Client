@@ -1,0 +1,27 @@
+---
+// Cards linking to blog posts, by slug. Unknown slugs are skipped.
+import { findPostsBySlugs } from '~/utils/blog';
+import { getPermalink } from '~/utils/permalinks';
+
+export interface Props {
+  slugs: string[];
+}
+
+const { slugs } = Astro.props;
+
+const posts = await findPostsBySlugs(slugs);
+---
+
+<div class="grid gap-4 sm:grid-cols-2">
+  {
+    posts.map((post) => (
+      <a
+        href={getPermalink(post.permalink, 'post')}
+        class="panel group flex flex-col px-5 py-4 transition-colors hover:border-primary"
+      >
+        <span class="mb-1 font-semibold text-heading group-hover:text-primary">{post.title}</span>
+        <span class="text-sm text-muted">{post.excerpt}</span>
+      </a>
+    ))
+  }
+</div>

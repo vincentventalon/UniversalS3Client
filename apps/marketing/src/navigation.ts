@@ -1,5 +1,6 @@
 import { getPermalink, getBlogPermalink } from './utils/permalinks';
 import { APP_STORE_URL, GITHUB_URL } from './data/links';
+import { azureBlob, providers } from './data/providers';
 
 export const headerData = {
   links: [
@@ -8,28 +9,49 @@ export const headerData = {
       href: getPermalink('/gui'),
     },
     {
-      text: 'Blog',
+      text: 'Guides',
       href: getBlogPermalink(),
+    },
+    {
+      text: 'About',
+      href: getPermalink('/about'),
     },
   ],
   actions: [{ text: 'Download', href: APP_STORE_URL, target: '_blank' }],
 };
 
+// Every provider page is one click away from every page: two footer columns.
+const providerLinks = providers.map((provider) => ({ text: provider.name, href: `/gui/${provider.slug}` }));
+const half = Math.ceil(providerLinks.length / 2);
+
 export const footerData = {
   links: [
     {
-      title: 'Product',
+      title: 'Universal S3 Client',
       links: [
         { text: 'Download on the App Store', href: APP_STORE_URL },
         { text: 'Source code on GitHub', href: GITHUB_URL },
+        { text: 'All providers, compared', href: getPermalink('/gui') },
+        { text: 'About', href: getPermalink('/about') },
       ],
     },
     {
-      title: 'Site',
+      title: 'Guides',
       links: [
-        { text: 'Providers', href: '/gui' },
-        { text: 'Blog', href: '/blog' },
+        { text: 'S3 presigned URLs', href: '/blog/s3-presigned-urls' },
+        { text: 'S3 connection errors', href: '/blog/s3-connection-errors' },
+        { text: 'S3 bucket best practices', href: '/blog/s3-best-practices' },
+        { text: 'Static website on S3 + CloudFront', href: '/blog/host-static-website-s3-cloudfront' },
+        { text: 'All guides', href: getBlogPermalink() },
       ],
+    },
+    {
+      title: 'Providers',
+      links: providerLinks.slice(0, half),
+    },
+    {
+      title: 'More providers',
+      links: [...providerLinks.slice(half), { text: `${azureBlob.name} (not S3)`, href: `/gui/${azureBlob.slug}` }],
     },
   ],
   secondaryLinks: [

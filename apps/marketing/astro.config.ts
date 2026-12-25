@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -16,8 +17,23 @@ import autoprefixer from 'autoprefixer';
 import astrowind from './vendor/integration';
 
 import { readingTimeRemarkPlugin, responsiveTablesRehypePlugin, lazyImagesRehypePlugin } from './src/utils/frontmatter';
+import { PROVIDERS_REVIEWED } from './src/data/providers';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// <lastmod> in the sitemap: a post's own date (updateDate, else publishDate), and for the pages built from
+// src/data/providers.ts the day its facts were last checked. Everything else gets no lastmod rather than a made-up one.
+const postsDir = path.resolve(__dirname, 'src/data/post');
+const postDates = new Map(
+  fs
+    .readdirSync(postsDir)
+    .filter((file) => /\.mdx?$/.test(file))
+    .map((file): [string, string | undefined] => {
+      const source = fs.readFileSync(path.join(postsDir, file), 'utf8');
+      const date = (source.match(/^updateDate:\s*(\S+)/m) ?? source.match(/^publishDate:\s*(\S+)/m))?.[1];
+      return [file.replace(/\.mdx?$/, ''), date];
+    })
+);
 
 const hasExternalScripts = false;
 const whenExternalScripts = (items: (() => AstroIntegration) | (() => AstroIntegration)[] = []) =>
@@ -30,7 +46,18 @@ export default defineConfig({
   compressHTML: true,
 
   integrations: [
-    sitemap(),
+    sitemap({
+      // Tag archives are `noindex` (config.yaml › apps.blog.tag): they don't belong in the sitemap.
+      filter: (page) => !page.includes('/blog/tag/'),
+      serialize(item) {
+        const pathname = new URL(item.url).pathname.replace(/\/$/, '');
+        const postDate = postDates.get(pathname.replace(/^\/blog\//, ''));
+        if (pathname.startsWith('/blog/') && postDate) item.lastmod = new Date(postDate).toISOString();
+        else if (pathname === '' || pathname.startsWith('/gui'))
+          item.lastmod = new Date(PROVIDERS_REVIEWED).toISOString();
+        return item;
+      },
+    }),
     mdx(),
     icon({
       include: {

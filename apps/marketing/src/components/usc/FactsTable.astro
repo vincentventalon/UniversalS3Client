@@ -1,6 +1,7 @@
 ---
 export interface Props {
-  rows: { label: string; value: string; mono?: boolean }[];
+  // `html: true` renders the value with set:html (inline code, links).
+  rows: { label: string; value: string; mono?: boolean; html?: boolean }[];
 }
 
 const { rows } = Astro.props;
@@ -12,7 +13,11 @@ const { rows } = Astro.props;
       rows.map((row) => (
         <div class="flex flex-col gap-1 px-5 py-3.5 sm:flex-row sm:items-baseline sm:gap-4">
           <dt class="w-40 shrink-0 font-mono text-sm uppercase tracking-wide text-muted">{row.label}</dt>
-          <dd class={row.mono === false ? 'text-default' : 'break-all font-mono text-sm text-default'}>{row.value}</dd>
+          {row.html ? (
+            <dd class="rich text-default" set:html={row.value} />
+          ) : (
+            <dd class={row.mono ? 'break-all font-mono text-sm text-default' : 'text-default'}>{row.value}</dd>
+          )}
         </div>
       ))
     }

@@ -1,0 +1,31 @@
+---
+// Shown under a blog post: the app, and the setup guides of the providers the post is about.
+import ProviderStrip from '~/components/usc/ProviderStrip.astro';
+import CtaButtons from '~/components/usc/CtaButtons.astro';
+import { guideProviders } from '~/data/guides';
+
+export interface Props {
+  // Slug of the post.
+  slug: string;
+}
+
+const { slug } = Astro.props;
+---
+
+<section class="mx-auto max-w-3xl px-6 pt-10">
+  <div class="panel px-6 py-6">
+    <p class="mb-2 font-mono text-sm text-primary">$ on your own bucket</p>
+    <h2 class="mb-2 font-heading text-2xl font-bold tracking-tight text-heading">
+      Open your bucket from an iPhone, an iPad or a Mac
+    </h2>
+    <p class="mb-5 text-muted">
+      Universal S3 Client is a free, open-source S3 browser: it lists a bucket, uploads files, previews them and signs
+      share links, with keys that stay in your Keychain. Setup guides, provider by provider:
+    </p>
+    <ProviderStrip slugs={guideProviders[slug]} />
+    <p class="mt-4 text-sm text-muted">
+      <a href="/gui" class="text-primary hover:underline">All providers, compared →</a>
+    </p>
+    <CtaButtons classes="mt-6" />
+  </div>
+</section>

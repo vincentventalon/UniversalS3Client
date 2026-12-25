@@ -1,0 +1,296 @@
+---
+// Azure Blob Storage has no S3 API, so this is not a "connect it in the app" page like the others
+// (src/pages/gui/[slug].astro): it says so, and explains what works instead.
+import Layout from '~/layouts/PageLayout.astro';
+import Section from '~/components/usc/Section.astro';
+import CtaButtons from '~/components/usc/CtaButtons.astro';
+import FactsTable from '~/components/usc/FactsTable.astro';
+import Faq from '~/components/usc/Faq.astro';
+import ProviderStrip from '~/components/usc/ProviderStrip.astro';
+import RelatedGuides from '~/components/usc/RelatedGuides.astro';
+import StructuredData from '~/components/usc/StructuredData.astro';
+import { azureBlob, providers, PROVIDERS_REVIEWED_LABEL } from '~/data/providers';
+
+const metadata = {
+  title: 'Azure Blob Storage GUI for Mac & iPhone: Why S3 Clients Don’t Work',
+  ignoreTitleTemplate: true,
+  description:
+    'Azure Blob Storage has no S3 API, so S3 clients cannot open it. What Microsoft documents, how Azure terms map to S3 ones, and the tools that do browse blobs.',
+};
+
+const factRows = [
+  { label: 'endpoint', value: azureBlob.endpoint, mono: true },
+  { label: 'api', value: 'Azure Blob REST API. No S3-compatible endpoint.' },
+  {
+    label: 'authorization',
+    value: 'Shared Key (account name and key), shared access signatures (SAS), Microsoft Entra ID',
+  },
+  { label: 'regions', value: '60 public Azure regions' },
+  { label: 'storage', value: '$0.0208 per GB-month (Hot tier, LRS, East US, first 50 TB)' },
+  { label: 'egress', value: 'First 100 GB per month free, then from $0.087 per GB' },
+  { label: 'requests', value: 'Write and list operations $0.05 per 10,000 · read operations $0.004 per 10,000' },
+  {
+    label: 'access tiers',
+    value: 'Hot, Cool (30-day minimum), Cold (90 days) and Archive (180 days)',
+  },
+];
+
+const vocabulary = [
+  { s3: 'Bucket', azure: 'Container, inside a storage account' },
+  { s3: 'Object', azure: 'Blob (block blobs for ordinary files)' },
+  { s3: 'Access key ID and secret access key', azure: 'Storage account name and account key' },
+  { s3: 'IAM user or role', azure: 'Microsoft Entra ID identity with an Azure RBAC role' },
+  { s3: 'Presigned URL', azure: 'Shared access signature (SAS) URL' },
+  { s3: 'Endpoint per region', azure: 'Endpoint per storage account' },
+  { s3: 'Multipart upload', azure: 'Block upload: up to 50,000 blocks per blob' },
+  { s3: 'Storage classes', azure: 'Access tiers: Hot, Cool, Cold, Archive' },
+  { s3: 'Signature Version 4', azure: 'Shared Key, SAS or OAuth 2.0 bearer token' },
+];
+
+const options = [
+  {
+    title: 'The Azure portal',
+    body: 'The storage account’s <strong>Storage browser</strong> lists containers and blobs, uploads, downloads and generates SAS links. It runs in any browser, Safari on a Mac or an iPad included, and needs nothing installed.',
+  },
+  {
+    title: 'Azure Storage Explorer',
+    body: 'Microsoft’s free desktop application for macOS, Windows and Linux. It signs in with your Azure account, an account key or a SAS, and is the closest thing to a file manager for blobs.',
+  },
+  {
+    title: 'AzCopy and the Azure CLI',
+    body: 'For scripts and large transfers: <code>azcopy copy</code> and <code>az storage blob</code>. AzCopy can also copy straight from an Amazon S3 bucket into a container, which is how most S3-to-Azure migrations are done.',
+  },
+  {
+    title: 'An S3 gateway in front of Blob Storage',
+    body: 'A translation layer such as the open-source S3Proxy accepts S3 requests and turns them into Blob calls. S3 clients then connect to the gateway, not to Azure. It is a third-party component you run and secure yourself, not a Microsoft feature.',
+  },
+];
+
+const faqItems = [
+  {
+    q: 'Is Azure Blob Storage S3-compatible?',
+    a: 'No. Microsoft’s documentation states that Azure Blob Storage doesn’t natively support the S3 API. It has its own REST API and its own authorization schemes: Shared Key, shared access signatures and Microsoft Entra ID.',
+  },
+  {
+    q: 'Can I connect an S3 client to Azure Blob Storage?',
+    a: 'Not directly. An S3 client signs requests with AWS Signature Version 4, which Azure does not accept, so the AWS CLI, S3 SDKs and S3 browsers such as Universal S3 Client cannot open a storage account. It only works through an S3 gateway placed in front of Blob Storage.',
+  },
+  {
+    q: 'How do I browse Azure Blob Storage on a Mac?',
+    a: 'With Azure Storage Explorer, Microsoft’s free desktop app for macOS, Windows and Linux, or with the Storage browser of the Azure portal in a web browser. Both list containers and blobs, upload, download and create SAS links.',
+  },
+  {
+    q: 'What is the Azure equivalent of an S3 presigned URL?',
+    a: 'A shared access signature (SAS) URL: a link that carries its own permissions and expiry. A user delegation SAS, signed with Microsoft Entra ID credentials, can last up to 7 days.',
+  },
+  {
+    q: 'What is the Azure equivalent of an S3 bucket?',
+    a: 'A container. Containers live inside a storage account, and the account, not the container, defines the endpoint: https://<account>.blob.core.windows.net/<container>/<blob>.',
+  },
+  {
+    q: 'How do I move data from Amazon S3 to Azure Blob Storage?',
+    a: 'With AzCopy, which copies from an S3 bucket to a container without downloading the data to your machine first. It accepts both virtual-hosted and path-style S3 URLs.',
+  },
+  {
+    q: 'Which storage providers does Universal S3 Client work with?',
+    a: 'Every provider that implements the S3 API: AWS S3, Cloudflare R2, Backblaze B2, Wasabi, Hetzner, DigitalOcean Spaces, Scaleway, Google Cloud Storage (through its interoperability API), Oracle Cloud, IBM Cloud, Vultr, Linode, IDrive e2, MinIO and other self-hosted S3 servers.',
+  },
+];
+
+const faqJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faqItems.map((item) => ({
+    '@type': 'Question',
+    name: item.q,
+    acceptedAnswer: { '@type': 'Answer', text: item.a },
+  })),
+};
+
+const breadcrumbJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://universals3client.com/' },
+    { '@type': 'ListItem', position: 2, name: 'Providers', item: 'https://universals3client.com/gui' },
+    {
+      '@type': 'ListItem',
+      position: 3,
+      name: azureBlob.name,
+      item: `https://universals3client.com/gui/${azureBlob.slug}`,
+    },
+  ],
+};
+
+const docs = [
+  {
+    label: 'Microsoft: Blob Storage doesn’t natively support the S3 API',
+    url: 'https://learn.microsoft.com/en-us/azure/storage/common/storage-migration-target-selection',
+  },
+  {
+    label: 'Authorize requests to Azure Storage',
+    url: 'https://learn.microsoft.com/en-us/rest/api/storageservices/authorize-requests-to-azure-storage',
+  },
+  {
+    label: 'Copy data from Amazon S3 with AzCopy',
+    url: 'https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azcopy-s3',
+  },
+  { label: 'Azure Blob Storage pricing', url: 'https://azure.microsoft.com/en-us/pricing/details/storage/blobs/' },
+];
+---
+
+<Layout metadata={metadata}>
+  <StructuredData data={faqJsonLd} />
+  <StructuredData data={breadcrumbJsonLd} />
+
+  <!-- Hero -->
+  <section class="mx-auto max-w-6xl px-4 pb-8 pt-12 md:px-6 md:pt-16">
+    <nav class="mb-6 font-mono text-sm text-muted" aria-label="Breadcrumb">
+      <a href="/" class="hover:text-primary">~</a>
+      <span class="mx-1">/</span>
+      <a href="/gui" class="hover:text-primary">gui</a>
+      <span class="mx-1">/</span>
+      <span class="text-default">{azureBlob.slug}</span>
+    </nav>
+    <h1 class="mb-5 max-w-4xl font-heading text-4xl font-bold tracking-tight text-heading md:text-5xl">
+      Azure Blob Storage is not S3-compatible. Here is what works.
+    </h1>
+    <p class="mb-4 max-w-3xl text-lg text-muted">
+      People look for an Azure Blob Storage GUI and land on S3 tools, this one included. The honest answer first: an S3
+      client cannot open an Azure storage account, because Azure Blob Storage does not speak the S3 API.
+    </p>
+    <p class="mb-2"><span class="code-chip">{azureBlob.endpoint}</span></p>
+  </section>
+
+  <!-- Why -->
+  <Section kicker="short answer" title="Why an S3 client can’t connect to Azure">
+    <div class="rich flex max-w-3xl flex-col gap-4 text-lg text-muted">
+      <p>
+        S3 clients sign every request with an access key pair, using AWS Signature Version 4. Azure Blob Storage
+        authorizes requests in three other ways: a <strong>Shared Key</strong> header built from the storage account key,
+        a
+        <strong>shared access signature</strong> in the URL, or a <strong>Microsoft Entra ID</strong> token. A request that
+        arrives with an AWS signature is refused as unauthenticated.
+      </p>
+      <p>
+        Microsoft says it plainly in its migration documentation: Azure Blob Storage “doesn’t natively support the S3
+        API”, and applications have to be updated to use Azure’s native APIs. The differences go beyond the signature:
+        containers instead of buckets, block lists instead of multipart uploads, a different XML dialect for listings.
+      </p>
+      <p>
+        This applies to Universal S3 Client as to every other S3 tool. The app’s provider list still shows an Azure
+        entry; it cannot connect, for the reason above. The {providers.length} providers that do work are
+        <a href="/gui">listed here</a>.
+      </p>
+    </div>
+  </Section>
+
+  <!-- Facts -->
+  <Section kicker="facts" title="Azure Blob Storage at a glance">
+    <FactsTable rows={factRows} />
+    <p class="rich mt-6 max-w-3xl text-sm text-muted">
+      Facts and prices checked in {PROVIDERS_REVIEWED_LABEL} against Microsoft’s documentation and price list. Prices vary
+      by region and redundancy: the
+      <a href="https://azure.microsoft.com/en-us/pricing/details/storage/blobs/" target="_blank" rel="noopener"
+        >official pricing page</a
+      > has the last word.
+    </p>
+  </Section>
+
+  <!-- Vocabulary -->
+  <Section
+    kicker="translation"
+    title="S3 terms and their Azure equivalents"
+    intro="If you come from S3, most concepts exist under another name:"
+  >
+    <div class="panel max-w-4xl overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead>
+          <tr class="border-b border-line font-mono text-xs uppercase tracking-wide text-muted">
+            <th scope="col" class="px-5 py-3 font-normal">Amazon S3</th>
+            <th scope="col" class="px-5 py-3 font-normal">Azure Blob Storage</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {
+            vocabulary.map((row) => (
+              <tr>
+                <th scope="row" class="px-5 py-3 align-top font-medium text-heading">
+                  {row.s3}
+                </th>
+                <td class="px-5 py-3 align-top text-muted">{row.azure}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </Section>
+
+  <!-- Options -->
+  <Section
+    kicker="what works"
+    title="Tools that do browse Azure Blob Storage"
+    intro="Four ways to look into a container, from the simplest to the most involved:"
+  >
+    <div class="grid max-w-5xl gap-4 sm:grid-cols-2">
+      {
+        options.map((option) => (
+          <div class="panel px-5 py-5">
+            <h3 class="mb-1.5 font-semibold text-heading">{option.title}</h3>
+            <p class="rich text-sm text-muted" set:html={option.body} />
+          </div>
+        ))
+      }
+    </div>
+  </Section>
+
+  <!-- FAQ -->
+  <Section kicker="faq" title="Azure Blob Storage and S3: questions and answers">
+    <div class="max-w-3xl">
+      <Faq items={faqItems} />
+    </div>
+  </Section>
+
+  <!-- Related -->
+  <Section kicker="related" title="Storage that does speak S3">
+    <p class="mb-5 max-w-3xl text-muted">
+      If you are choosing where to put new data and want it reachable from S3 tools, these providers implement the S3
+      API. Each page has the endpoint, the key steps and the gotchas:
+    </p>
+    <ProviderStrip />
+    <p class="mt-4 text-sm text-muted">
+      <a href="/gui" class="text-primary hover:underline">All {providers.length} providers, compared →</a>
+    </p>
+
+    <h3 class="mb-3 mt-10 font-semibold text-heading">Guides</h3>
+    <RelatedGuides slugs={['s3-presigned-urls', 's3-connection-errors']} />
+
+    <h3 class="mb-3 mt-10 font-semibold text-heading">Microsoft documentation</h3>
+    <ul class="flex flex-col gap-1.5 text-sm">
+      {
+        docs.map((doc) => (
+          <li>
+            <a href={doc.url} class="text-primary hover:underline" target="_blank" rel="noopener">
+              {doc.label} ↗
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </Section>
+
+  <!-- CTA -->
+  <Section classes="text-center">
+    <h2 class="mb-4 font-heading text-3xl font-bold tracking-tight text-heading md:text-4xl">
+      For everything that speaks S3
+    </h2>
+    <p class="mx-auto mb-7 max-w-2xl text-lg text-muted">
+      Universal S3 Client is a free, open-source S3 browser for iPhone, iPad and Mac. Not for Azure, but for the
+      {providers.length} providers that implement the S3 API.
+    </p>
+    <div class="flex justify-center">
+      <CtaButtons />
+    </div>
+  </Section>
+</Layout>

@@ -12,6 +12,9 @@ import { getStaticPathsBlogPost, blogPostRobots } from '~/utils/blog';
 import { findImage } from '~/utils/images';
 import type { MetaData } from '~/types';
 import RelatedPosts from '~/components/blog/RelatedPosts.astro';
+import RelatedProviders from '~/components/usc/RelatedProviders.astro';
+import StructuredData from '~/components/usc/StructuredData.astro';
+import { AUTHOR } from '~/data/links';
 
 export const prerender = true;
 
@@ -43,12 +46,30 @@ const metadata = merge(
   },
   { ...(post?.metadata ? { ...post.metadata, canonical: post.metadata?.canonical || url } : {}) }
 ) as MetaData;
+
+const imageUrl = image ? String(new URL(typeof image === 'string' ? image : image.src, Astro.site)) : undefined;
+
+const articleJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'BlogPosting',
+  headline: post.title,
+  description: metadata.description,
+  datePublished: post.publishDate.toISOString(),
+  dateModified: (post.updateDate ?? post.publishDate).toISOString(),
+  mainEntityOfPage: String(url),
+  url: String(url),
+  ...(imageUrl ? { image: imageUrl } : {}),
+  author: { '@type': 'Person', name: AUTHOR.name, url: AUTHOR.url, sameAs: AUTHOR.sameAs },
+  publisher: { '@type': 'Organization', name: 'Universal S3 Client', url: 'https://universals3client.com' },
+};
 ---
 
 <Layout metadata={metadata}>
+  <StructuredData data={articleJsonLd} />
   <SinglePost post={{ ...post, image: image }} url={url}>
     {post.Content ? <post.Content /> : <Fragment set:html={post.content || ''} />}
   </SinglePost>
+  <RelatedProviders slug={post.slug} />
   <ToBlogLink />
   <RelatedPosts post={post} />
 </Layout>

@@ -5,11 +5,15 @@ import CtaButtons from '~/components/usc/CtaButtons.astro';
 import AppMock from '~/components/usc/AppMock.astro';
 import FactsTable from '~/components/usc/FactsTable.astro';
 import SetupSteps from '~/components/usc/SetupSteps.astro';
+import CodeBlock from '~/components/usc/CodeBlock.astro';
+import CompatTable from '~/components/usc/CompatTable.astro';
+import FixList from '~/components/usc/FixList.astro';
 import Faq from '~/components/usc/Faq.astro';
 import ProviderStrip from '~/components/usc/ProviderStrip.astro';
+import RelatedGuides from '~/components/usc/RelatedGuides.astro';
 import StructuredData from '~/components/usc/StructuredData.astro';
 import { Icon } from 'astro-icon/components';
-import { providers, type Provider } from '~/data/providers';
+import { providers, PROVIDERS_REVIEWED_LABEL, type Provider } from '~/data/providers';
 
 export async function getStaticPaths() {
   return providers.map((p) => ({ params: { slug: p.slug }, props: { provider: p } }));
@@ -24,22 +28,26 @@ const { provider } = Astro.props;
 const metadata = {
   title: `${provider.name} GUI for Mac, iPhone & iPad — Free S3 Client`,
   ignoreTitleTemplate: true,
-  description: `Free, open-source ${provider.name} GUI for iPhone, iPad and Mac. Browse buckets, upload files and share presigned URLs. Connects to ${provider.endpoint} with your access keys — no account, no tracking.`,
+  description: provider.metaDescription,
 };
 
 const factRows = [
-  { label: 'endpoint', value: provider.endpoint },
-  { label: 'auth', value: provider.authFields.join(' · ') },
-  { label: 'regions', value: provider.regions, mono: false },
-  { label: 'storage', value: provider.storage, mono: false },
-  { label: 'egress', value: provider.egress, mono: false },
+  { label: 'endpoint', value: provider.endpoint, mono: true },
+  { label: 'signing region', value: provider.signingRegion },
+  { label: 'regions', value: provider.regions },
+  { label: 'in the app', value: provider.appRegions, html: true },
+  { label: 'storage', value: provider.storage },
+  { label: 'egress', value: provider.egress },
+  ...provider.pricing,
 ];
 
 const capabilities = [
-  `Browse ${provider.name} buckets and folders with breadcrumbs, list or grid view, and image thumbnails.`,
-  'Upload from your photo library or files with multipart transfers and a real progress bar.',
-  'Generate time-limited presigned URLs to share private objects with anyone.',
-  'Preview and edit JSON, YAML, CSV and text files in place — changes save back to the bucket.',
+  `Browse a ${provider.short} bucket folder by folder, with breadcrumbs, list or grid view, image thumbnails, search and sorting.`,
+  'Upload from Files or from your photo library, several files at a time, with multipart transfers and a real progress bar.',
+  'Create folders, rename, copy and delete files and whole folders. Select several items to copy or delete them together.',
+  'Share a private file with a presigned link that lasts 1 hour, 1 day or 7 days.',
+  'Open JSON, YAML, CSV and text files in place. Files up to 1 MB can be edited and saved back to the bucket.',
+  'View images full screen with zoom, and read the size, type, date and path of any object.',
 ];
 
 const faqJsonLd = {
@@ -87,7 +95,7 @@ const breadcrumbJsonLd = {
           A native {provider.name} GUI for iPhone, iPad&nbsp;&amp;&nbsp;Mac
         </h1>
         <p class="mb-4 text-lg text-muted">
-          {provider.tagline} Universal S3 Client connects over the S3 API — browse buckets, transfer files and share presigned
+          {provider.tagline} Universal S3 Client connects over the S3 API: browse a bucket, upload files and share presigned
           links, free and open source.
         </p>
         <p class="mb-7"><span class="code-chip">{provider.endpoint}</span></p>
@@ -98,6 +106,13 @@ const breadcrumbJsonLd = {
       </div>
     </div>
   </section>
+
+  <!-- Overview -->
+  <Section kicker="overview" title={`${provider.name} and S3 clients`}>
+    <div class="rich flex max-w-3xl flex-col gap-4 text-lg text-muted">
+      {provider.overview.map((paragraph) => <p set:html={paragraph} />)}
+    </div>
+  </Section>
 
   <!-- Facts -->
   <Section kicker="facts" title={`${provider.name} at a glance`}>
@@ -112,24 +127,82 @@ const breadcrumbJsonLd = {
         ))
       }
     </ul>
+    <p class="rich mt-6 max-w-3xl text-sm text-muted">
+      Facts and prices checked in {PROVIDERS_REVIEWED_LABEL} against {provider.name}’s own documentation. Prices change:
+      the
+      <a href={provider.pricingUrl} target="_blank" rel="noopener">official pricing page</a> has the last word.
+    </p>
   </Section>
 
-  <!-- Setup -->
+  <!-- Keys -->
   <Section
-    kicker="setup"
+    kicker="step 1"
     title={`Get your ${provider.name} access keys`}
-    intro={`Credentials are created in the ${provider.consoleName} — here's the exact path:`}
+    intro={`An S3 client signs its requests with an access key and a secret key. Here is where ${provider.name} hands them out:`}
   >
     <div class="max-w-3xl">
       <SetupSteps steps={provider.keySteps} />
-      <p class="mt-6 text-sm text-muted">
-        Console: <a
+      {
+        provider.keyExample && (
+          <div class="mt-6">
+            <CodeBlock code={provider.keyExample.code} label={provider.keyExample.title} />
+          </div>
+        )
+      }
+      <p class="rich mt-6 text-default" set:html={provider.keyScope} />
+      <p class="mt-4 text-sm text-muted">
+        {provider.consoleName}: <a
           href={provider.consoleUrl}
-          class="font-mono text-primary hover:underline"
+          class="break-all font-mono text-primary hover:underline"
           target="_blank"
           rel="noopener">{provider.consoleUrl}</a
         >
       </p>
+    </div>
+  </Section>
+
+  <!-- Connect -->
+  <Section
+    kicker="step 2"
+    title={`Connect ${provider.name} in the app`}
+    intro={`Add a connection in Universal S3 Client, choose ${provider.appName} in the provider list, and fill in the form:`}
+  >
+    <div class="max-w-3xl">
+      <FactsTable rows={provider.connect} />
+      <p class="mt-6 text-default">
+        When you save, the app lists the bucket once to test the connection. If it fails, the message names the field to
+        fix: an access key the provider doesn’t know, a secret that doesn’t match, a bucket that isn’t there, or a
+        bucket that lives in another region.
+      </p>
+      <p class="mt-4 text-default">
+        A connection opens one bucket. To add another bucket of the same account, “Copy Settings” reuses the provider
+        and keys of a connection you already have.
+      </p>
+    </div>
+  </Section>
+
+  <!-- CLI -->
+  <Section
+    kicker="check"
+    title="Test the same keys from a terminal"
+    intro="When a connection is refused, the same request from the AWS CLI tells you whether the keys, the endpoint or the region is at fault:"
+  >
+    <div class="max-w-3xl">
+      <CodeBlock code={provider.cli} label="shell" />
+      <p class="mt-4 text-sm text-muted">
+        If the command lists the bucket, the keys and the endpoint are right, and the same values work in the app.
+      </p>
+    </div>
+  </Section>
+
+  <!-- Compatibility -->
+  <Section
+    kicker="s3 api"
+    title={`What ${provider.name} supports`}
+    intro="The app itself needs little: listing, uploads (multipart above 5 MB), copy, delete and presigned links. The rest matters for the other tools you point at the same bucket."
+  >
+    <div class="max-w-4xl">
+      <CompatTable rows={provider.compat} />
     </div>
   </Section>
 
@@ -141,7 +214,7 @@ const breadcrumbJsonLd = {
           {provider.quirks.map((quirk) => (
             <div class="panel flex items-start gap-3 px-5 py-4">
               <Icon name="tabler:info-circle" class="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-              <p class="text-sm text-default">{quirk}</p>
+              <p class="rich text-sm text-default" set:html={quirk} />
             </div>
           ))}
         </div>
@@ -149,8 +222,20 @@ const breadcrumbJsonLd = {
     )
   }
 
+  <!-- Troubleshooting -->
+  <Section kicker="troubleshooting" title={`When ${provider.name} won’t connect`}>
+    <div class="max-w-3xl">
+      <FixList items={provider.fixes} />
+      <p class="mt-6 text-sm text-muted">
+        More causes, provider by provider: <a href="/blog/s3-connection-errors" class="text-primary hover:underline"
+          >S3 connection errors explained →</a
+        >
+      </p>
+    </div>
+  </Section>
+
   <!-- Capabilities -->
-  <Section kicker="features" title={`What you can do with ${provider.name}`}>
+  <Section kicker="features" title={`What the app does with a ${provider.short} bucket`}>
     <ul class="grid max-w-4xl gap-3 sm:grid-cols-2">
       {
         capabilities.map((capability) => (
@@ -164,18 +249,35 @@ const breadcrumbJsonLd = {
   </Section>
 
   <!-- FAQ -->
-  <Section kicker="faq" title={`${provider.name} — frequently asked`}>
+  <Section kicker="faq" title={`${provider.name}: questions and answers`}>
     <div class="max-w-3xl">
       <Faq items={provider.faq} />
     </div>
   </Section>
 
   <!-- Related -->
-  <Section kicker="related" title="Also worth a look">
+  <Section kicker="related" title="Keep reading">
+    <h3 class="mb-3 font-semibold text-heading">Guides</h3>
+    <RelatedGuides slugs={provider.guides} />
+
+    <h3 class="mb-3 mt-10 font-semibold text-heading">Other providers</h3>
     <ProviderStrip slugs={provider.related} />
-    <p class="mt-6 text-sm text-muted">
-      <a href="/gui" class="text-primary hover:underline">All 15 providers →</a>
+    <p class="mt-4 text-sm text-muted">
+      <a href="/gui" class="text-primary hover:underline">All {providers.length} providers, compared →</a>
     </p>
+
+    <h3 class="mb-3 mt-10 font-semibold text-heading">{provider.name} documentation</h3>
+    <ul class="flex flex-col gap-1.5 text-sm">
+      {
+        provider.docs.map((doc) => (
+          <li>
+            <a href={doc.url} class="text-primary hover:underline" target="_blank" rel="noopener">
+              {doc.label} ↗
+            </a>
+          </li>
+        ))
+      }
+    </ul>
   </Section>
 
   <!-- CTA -->
@@ -184,7 +286,7 @@ const breadcrumbJsonLd = {
       The free {provider.name} client for your pocket
     </h2>
     <p class="mx-auto mb-7 max-w-2xl text-lg text-muted">
-      Install the app, paste your {provider.name} keys, and manage your buckets from anywhere.
+      Install the app, enter your bucket and your {provider.short} keys, and open your files from anywhere.
     </p>
     <div class="flex justify-center">
       <CtaButtons />

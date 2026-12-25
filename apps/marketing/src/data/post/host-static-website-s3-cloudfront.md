@@ -1,5 +1,7 @@
 ---
 publishDate: 2026-09-21T00:00:00Z
+updateDate: 2026-12-25T00:00:00Z
+author: Vincent Ventalon
 title: 'How to Host a Static Website on S3 with CloudFront (HTTPS, OAC, Custom Domain)'
 excerpt: 'Step-by-step guide to hosting a static website on Amazon S3 behind CloudFront: private bucket with Origin Access Control, free HTTPS certificate, Route 53 custom domain and one-command deploys.'
 image: ~/assets/images/blog/s3-cloudfront-static-website-architecture.webp
@@ -11,7 +13,7 @@ tags:
   - tutorial
 metadata:
   title: 'Host a Static Website on S3 with CloudFront (HTTPS + OAC)'
-  description: 'Host a static website on Amazon S3 with CloudFront: private bucket with Origin Access Control (OAC), free HTTPS via ACM, Route 53 custom domain, real 404s and one-command deploys.'
+  description: 'Host a static website on Amazon S3 with CloudFront: private bucket with OAC, free HTTPS via ACM, Route 53 custom domain, real 404s and one-command deploys.'
   canonical: https://universals3client.com/blog/host-static-website-s3-cloudfront
 ---
 
@@ -171,6 +173,25 @@ A few refinements once it works:
 - **Cache headers**: fingerprinted assets (`/_astro/`, `/assets/`…) can be uploaded with `--cache-control "public, max-age=31536000, immutable"`, and HTML with a short or `no-cache` policy. Then you only need to invalidate HTML.
 - **CI**: run the same three commands from GitHub Actions, authenticating with an IAM role via OIDC rather than long-lived access keys. Give the role only `s3:PutObject`, `s3:DeleteObject`, `s3:ListBucket` on this bucket and `cloudfront:CreateInvalidation` on this distribution.
 - **Quick checks and fixes**: to see what actually landed in the bucket, check a file's size or type, or swap a single image without a full rebuild, [Universal S3 Client](/gui/aws-s3) lets you browse and upload to the bucket from your iPhone, iPad or Mac. Remember to invalidate the path afterwards.
+
+## Troubleshooting
+
+The same handful of problems come up on almost every first deployment:
+
+- **The home page shows an `AccessDenied` XML document.** CloudFront reached the bucket and was refused. Either the bucket policy of step 3 is missing, or its `AWS:SourceArn` doesn't match this distribution (the account ID or distribution ID was left as a placeholder), or the default root object isn't set to `index.html`.
+- **The home page works, sub-pages return 403.** `/about/` is not an object in the bucket, `/about/index.html` is. The CloudFront Function of step 4 exists but isn't published, or isn't associated with the default behavior on **Viewer request**.
+- **The browser is redirected to an `s3.amazonaws.com` URL.** The origin is the bucket's global endpoint and the bucket is new. Use the regional endpoint as the origin domain (`my-static-website-bucket.s3.eu-west-3.amazonaws.com`).
+- **The certificate doesn't appear in the distribution settings.** It was requested in another region than `us-east-1`, or it is still pending validation.
+- **A deploy doesn't show up.** CloudFront is still serving its cached copy. Check the response header `x-cache`: `Hit from cloudfront` means you are looking at the cache. Run the invalidation of step 7, and hard-refresh the browser, which has a cache of its own.
+- **A file is served with the wrong type.** `aws s3 sync` sets `Content-Type` from the file extension. Files without an extension, or with an unusual one, need `--content-type` on upload.
+
+When the cause isn't on this list, look at the objects themselves: are they in the bucket, at the path you expect, with the size you expect? `aws s3 ls s3://my-static-website-bucket --recursive` answers it from a terminal. For keys and permissions that refuse to work, the error codes are decoded in [S3 connection errors explained](/blog/s3-connection-errors).
+
+## Other places to host a static site
+
+The same pattern, a private bucket behind a CDN, works outside AWS. The closest equivalent is [Cloudflare R2](/gui/cloudflare-r2) behind Cloudflare's own network, where data transfer out is not billed at all; for a site with heavy assets, that is the line that changes the bill. Storage and egress prices of the main S3-compatible providers are compared [here](/gui#prices).
+
+And if part of the site must stay private, such as downloads for customers, don't make that prefix public: keep it out of the CDN and hand out [presigned URLs](/blog/s3-presigned-urls) instead.
 
 ## What does it cost?
 

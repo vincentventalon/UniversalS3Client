@@ -1,0 +1,309 @@
+---
+// The "About" page: who makes the app, what it is, the facts in a crawlable table.
+// Every figure here is checkable (App Store listing, GitHub repo, this site's data). Nothing is estimated.
+import Layout from '~/layouts/PageLayout.astro';
+import Section from '~/components/usc/Section.astro';
+import CtaButtons from '~/components/usc/CtaButtons.astro';
+import FactsTable from '~/components/usc/FactsTable.astro';
+import Faq from '~/components/usc/Faq.astro';
+import StructuredData from '~/components/usc/StructuredData.astro';
+import { providers } from '~/data/providers';
+import { APP_STORE_URL, AUTHOR, GITHUB_URL } from '~/data/links';
+
+const metadata = {
+  title: 'About Universal S3 Client',
+  ignoreTitleTemplate: true,
+  description:
+    'Universal S3 Client is a free, open-source S3 browser for iPhone, iPad and Mac, made by Vincent Ventalon. What it does, who it is for, and the key facts.',
+};
+
+const does = [
+  {
+    title: 'It opens a bucket',
+    body: 'You give it a provider, a bucket name and an access key pair. It lists the bucket folder by folder, with thumbnails, search and sorting.',
+  },
+  {
+    title: 'It moves files',
+    body: 'Upload from Files or from your photo library with a real progress bar, create folders, rename, copy and delete, on single files or whole folders.',
+  },
+  {
+    title: 'It shows what is inside',
+    body: 'Images open full screen. JSON, YAML, CSV and text files open in dedicated viewers, and files up to 1 MB can be edited and saved back.',
+  },
+  {
+    title: 'It shares without exposing',
+    body: 'Any private object can be shared with a presigned link that expires after 1 hour, 1 day or 7 days. The bucket stays private.',
+  },
+];
+
+const different = [
+  {
+    title: 'It is on the phone',
+    body: 'Most S3 tools are desktop applications or command lines. This one is built for iPhone and iPad first, and runs on Apple Silicon Macs and Apple Vision Pro from the same App Store listing.',
+  },
+  {
+    title: 'It is free, entirely',
+    body: 'No paid tier, no in-app purchase, no ads, no trial period. The source code is public under the MIT licence.',
+  },
+  {
+    title: 'It needs one bucket, not your account',
+    body: 'A connection opens a single bucket by name and never asks for the list of all buckets, so a key restricted to that bucket is enough.',
+  },
+  {
+    title: 'It has no server',
+    body: 'There is no account and no backend. Requests are signed on the device and sent to the storage provider; keys are kept in the device Keychain.',
+  },
+  {
+    title: `It knows ${providers.length} providers`,
+    body: 'Each entry builds the right endpoint and offers the right regions, and a failed connection names the field to fix. Any other S3 endpoint connects through a generic entry.',
+  },
+];
+
+const users = [
+  'Developers who want to check what a deploy, an export or a cron job wrote to a bucket',
+  'People who keep backups on Backblaze B2, Wasabi or IDrive e2 and want to look inside them',
+  'Teams that store assets on Cloudflare R2 or AWS S3 and need to send a file to someone',
+  'Self-hosters who run MinIO or another S3 server at home or on a VPS',
+  'Anyone who has to fix a JSON, YAML or CSV file in a bucket without a laptop at hand',
+];
+
+const facts = [
+  { label: 'name', value: 'Universal S3 Client' },
+  { label: 'type', value: 'S3 client and bucket browser: an app for iPhone, iPad, Mac and Apple Vision Pro' },
+  { label: 'first release', value: 'June 2025, on the App Store' },
+  { label: 'current version', value: '26.12 (December 2026)' },
+  { label: 'made by', value: `<a href="${AUTHOR.url}">Vincent Ventalon</a>`, html: true },
+  { label: 'publisher', value: 'Consulting WEB3 & Data VV LIMITED, Malta' },
+  { label: 'price', value: 'Free. No in-app purchases, no subscription, no ads.' },
+  { label: 'licence', value: 'MIT, open source' },
+  {
+    label: 'source code',
+    value: `<a href="${GITHUB_URL}" target="_blank" rel="noopener">github.com/vincentventalon/UniversalS3Client</a>`,
+    html: true,
+  },
+  {
+    label: 'platforms',
+    value: 'iOS and iPadOS 15.1 or later, macOS 12 or later on Apple Silicon, visionOS 1.0 or later',
+  },
+  { label: 'app store category', value: 'Developer Tools' },
+  {
+    label: 'providers',
+    value: `${providers.length} with a setup guide (${providers
+      .map((provider) => provider.name)
+      .join(', ')}), plus any other S3-compatible endpoint`,
+  },
+  { label: 'account', value: 'None. No sign-up, no backend, no analytics.' },
+  { label: 'keys', value: 'Stored in the device Keychain' },
+  { label: 'language', value: 'English' },
+  {
+    label: 'support',
+    value: `<a href="${GITHUB_URL}/issues" target="_blank" rel="noopener">GitHub issues</a>`,
+    html: true,
+  },
+  { label: 'website', value: 'universals3client.com' },
+];
+
+const faqItems = [
+  {
+    q: 'Who makes Universal S3 Client?',
+    a: 'Vincent Ventalon, a freelance data engineer. The app is published on the App Store by his company, Consulting WEB3 & Data VV LIMITED, registered in Malta.',
+  },
+  {
+    q: 'Is Universal S3 Client open source?',
+    a: 'Yes. The source code of the app is on GitHub under the MIT licence. You can read it, report issues and build the app yourself.',
+  },
+  {
+    q: 'How do I report a bug or ask for a feature?',
+    a: 'Open an issue on the GitHub repository. That is where bugs and requests are tracked.',
+  },
+  {
+    q: 'Does the app collect data about me or my buckets?',
+    a: 'No. There is no account, no analytics and no server on our side. Your keys stay in the device Keychain and the app talks to your storage provider directly.',
+  },
+  {
+    q: 'Is there an Android or Windows version?',
+    a: 'No. The app is available on the App Store for iPhone, iPad, Apple Silicon Macs and Apple Vision Pro.',
+  },
+];
+
+const softwareJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'AboutPage',
+  url: 'https://universals3client.com/about',
+  name: 'About Universal S3 Client',
+  mainEntity: {
+    '@type': 'SoftwareApplication',
+    name: 'Universal S3 Client',
+    url: 'https://universals3client.com',
+    applicationCategory: 'DeveloperApplication',
+    operatingSystem: 'iOS 15.1+, iPadOS 15.1+, macOS 12+, visionOS 1.0+',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    downloadUrl: APP_STORE_URL,
+    sameAs: [APP_STORE_URL, GITHUB_URL],
+    license: 'https://opensource.org/licenses/MIT',
+    author: { '@type': 'Person', name: AUTHOR.name, url: AUTHOR.url, sameAs: AUTHOR.sameAs },
+    publisher: { '@type': 'Organization', name: 'Consulting WEB3 & Data VV LIMITED' },
+  },
+};
+
+const faqJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faqItems.map((item) => ({
+    '@type': 'Question',
+    name: item.q,
+    acceptedAnswer: { '@type': 'Answer', text: item.a },
+  })),
+};
+---
+
+<Layout metadata={metadata}>
+  <StructuredData data={softwareJsonLd} />
+  <StructuredData data={faqJsonLd} />
+
+  <!-- Hero -->
+  <section class="mx-auto max-w-6xl px-4 pb-4 pt-12 md:px-6 md:pt-16">
+    <p class="mb-3 font-mono text-sm text-primary">$ whoami</p>
+    <h1 class="mb-5 font-heading text-4xl font-bold tracking-tight text-heading md:text-5xl">
+      About Universal S3 Client
+    </h1>
+    <p class="max-w-3xl text-lg text-muted">
+      Universal S3 Client is a free, open-source S3 browser for iPhone, iPad and Mac. It lets developers and anyone who
+      keeps files in object storage open a bucket, check what is in it, move files and share them, on AWS S3 and on
+      S3-compatible providers.
+    </p>
+  </section>
+
+  <!-- What it does -->
+  <Section kicker="what it does" title="What Universal S3 Client does">
+    <div class="grid gap-4 sm:grid-cols-2">
+      {
+        does.map((item) => (
+          <div class="panel px-5 py-5">
+            <h3 class="mb-1.5 font-semibold text-heading">{item.title}</h3>
+            <p class="text-sm text-muted">{item.body}</p>
+          </div>
+        ))
+      }
+    </div>
+  </Section>
+
+  <!-- Different -->
+  <Section kicker="what is different" title="What makes it different">
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {
+        different.map((item) => (
+          <div class="panel px-5 py-5">
+            <h3 class="mb-1.5 font-semibold text-heading">{item.title}</h3>
+            <p class="text-sm text-muted">{item.body}</p>
+          </div>
+        ))
+      }
+    </div>
+    <p class="mt-6 max-w-3xl text-sm text-muted">
+      It is a bucket browser, not an administration console: versioning, lifecycle rules and access policies stay in
+      your provider’s own tools. <a href="/#scope" class="text-primary hover:underline"
+        >What it is for, and what it is not →</a
+      >
+    </p>
+  </Section>
+
+  <!-- Who -->
+  <Section kicker="who uses it" title="Who it is for">
+    <ul class="flex max-w-3xl flex-col gap-2.5">
+      {
+        users.map((user) => (
+          <li class="flex items-start gap-2 text-default">
+            <span class="mt-0.5 font-mono text-primary">-</span>
+            {user}
+          </li>
+        ))
+      }
+    </ul>
+  </Section>
+
+  <!-- Team -->
+  <Section kicker="who makes it" title="The person behind it">
+    <div class="flex max-w-3xl flex-col gap-4 text-lg text-muted">
+      <p>
+        Universal S3 Client is made by
+        <a href={AUTHOR.url} class="text-primary hover:underline">Vincent Ventalon</a>, a freelance data engineer, and
+        published on the App Store by his company, Consulting WEB3 &amp; Data VV LIMITED, registered in Malta. It is
+        built in the open: the code, the issues and the release history are public on GitHub.
+      </p>
+      <p>
+        The first version reached the App Store in June 2025. The app was redesigned from the ground up in December
+        2026, with a new connection form, a faster file browser and better viewers.
+      </p>
+      <p class="text-base">
+        Find him on
+        <a href="https://x.com/VincentVentalon" class="text-primary hover:underline" target="_blank" rel="noopener me"
+          >X</a
+        >,
+        <a
+          href="https://www.linkedin.com/in/vincent-ventalon/"
+          class="text-primary hover:underline"
+          target="_blank"
+          rel="noopener me">LinkedIn</a
+        >,
+        <a
+          href="https://www.youtube.com/@VincentLeSerpent"
+          class="text-primary hover:underline"
+          target="_blank"
+          rel="noopener me">YouTube</a
+        > and
+        <a
+          href="https://github.com/vincentventalon"
+          class="text-primary hover:underline"
+          target="_blank"
+          rel="noopener me">GitHub</a
+        >.
+      </p>
+    </div>
+  </Section>
+
+  <!-- How it works -->
+  <Section kicker="how it works" title="How the project runs">
+    <div class="flex max-w-3xl flex-col gap-4 text-lg text-muted">
+      <p>
+        The app is distributed through the App Store only, and updates arrive there. There is nothing to configure on
+        our side, because there is no “our side”: no account, no server, no subscription.
+      </p>
+      <p>
+        Bugs and feature requests go to
+        <a href={`${GITHUB_URL}/issues`} class="text-primary hover:underline" target="_blank" rel="noopener"
+          >GitHub issues</a
+        >. Setup questions are usually answered by the <a href="/gui" class="text-primary hover:underline"
+          >provider guides</a
+        > and by the guide to <a href="/blog/s3-connection-errors" class="text-primary hover:underline"
+          >S3 connection errors</a
+        >.
+      </p>
+    </div>
+  </Section>
+
+  <!-- Key facts -->
+  <Section kicker="key facts" title="Universal S3 Client in facts">
+    <div class="max-w-4xl">
+      <FactsTable rows={facts} />
+    </div>
+  </Section>
+
+  <!-- FAQ -->
+  <Section kicker="faq" title="Frequently asked questions">
+    <div class="max-w-3xl">
+      <Faq items={faqItems} />
+    </div>
+  </Section>
+
+  <!-- CTA -->
+  <Section classes="text-center">
+    <h2 class="mb-4 font-heading text-3xl font-bold tracking-tight text-heading md:text-4xl">Try it on your bucket</h2>
+    <p class="mx-auto mb-7 max-w-2xl text-lg text-muted">
+      Free on the App Store, for iPhone, iPad and Apple Silicon Macs.
+    </p>
+    <div class="flex justify-center">
+      <CtaButtons />
+    </div>
+  </Section>
+</Layout>

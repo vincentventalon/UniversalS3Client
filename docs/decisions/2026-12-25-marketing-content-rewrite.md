@@ -1,0 +1,35 @@
+# 2026-12-25 — Marketing site: content rewritten from verified facts
+
+## What changed
+
+- **Provider pages** (`/gui/<provider>`, 14 pages): from about 550 to about 1,500 words each. New sections: what the
+  provider's S3 API is, a facts table with prices, how to create and scope a key, the connection form of the app field by
+  field, the same connection from the AWS CLI, an S3 compatibility table, provider-specific troubleshooting, links to
+  guides and to the provider's documentation. Every provider fact was re-checked on the provider's own pages on
+  2026-12-25 (`PROVIDERS_REVIEWED`).
+- **Claims about the app** corrected against the code of 26.12.0: a connection opens one bucket (the app does not list
+  buckets, so `ListAllMyBuckets` is not needed), there is no in-app download (files open or are shared through presigned
+  links), multi-select does copy and delete.
+- **Azure Blob Storage**: it has no S3 API, so the page no longer presents the app as a client for it. It explains why,
+  maps S3 terms to Azure ones and lists the tools that work. The site now counts 14 providers.
+- **Vultr**: the page tells readers to connect with the generic entry and the full hostname (`ewr1.vultrobjects.com`):
+  the app's Vultr entry builds hostnames without the cluster number, which do not resolve.
+- **Guides**: `s3-best-practices` rewritten (it claimed features the app does not have); two new guides,
+  `s3-presigned-urls` and `s3-connection-errors`; the CloudFront guide gained a troubleshooting section.
+- **Internal linking**: every provider page links to guides, to three related providers and to the comparison on `/gui`;
+  every guide links to provider pages; the footer links all of them from every page; `/gui` has endpoint and price tables.
+- **New page** `/about` (who makes the app, key facts table).
+- **Technical**: tag archives out of the sitemap, `lastmod` on dated pages, `BlogPosting` JSON-LD, meta descriptions on
+  `/blog`, `/privacy`, `/terms`, shorter provider meta descriptions, HSTS header, homepage title led by "Free S3 Client
+  for Mac, iPhone & iPad".
+
+## How to judge it
+
+Read Search Console no earlier than 28 days after the deploy (2027-01-22), with the `gsc-review` skill: volumes are low,
+so anything read sooner is noise.
+
+## To keep in sync
+
+`appName`, `appRegions` and `connect` in each provider file describe the app's presets. When
+`apps/app/src/config/providers.ts` changes (regions added, the Vultr hostnames fixed, the Azure entry removed), update
+the matching provider file in the same change.

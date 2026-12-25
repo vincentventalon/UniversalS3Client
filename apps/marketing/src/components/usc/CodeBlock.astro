@@ -1,0 +1,13 @@
+---
+export interface Props {
+  code: string;
+  label?: string;
+}
+
+const { code, label } = Astro.props;
+---
+
+<figure class="panel m-0 overflow-hidden">
+  {label && <figcaption class="border-b border-line px-4 py-2 font-mono text-xs text-muted">{label}</figcaption>}
+  <pre class="overflow-x-auto px-4 py-3.5 font-mono text-sm leading-relaxed text-default"><code>{code}</code></pre>
+</figure>

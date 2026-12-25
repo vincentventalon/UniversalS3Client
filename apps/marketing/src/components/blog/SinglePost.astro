@@ -28,13 +28,28 @@ const { post, url } = Astro.props;
       <div class="flex justify-between flex-col sm:flex-row max-w-3xl mx-auto mt-0 mb-2 px-4 sm:px-6 sm:items-center">
         <p>
           <Icon name="tabler:clock" class="w-4 h-4 inline-block -mt-0.5 dark:text-gray-400" />
-          <time datetime={String(post.publishDate)} class="inline-block">{getFormattedDate(post.publishDate)}</time>
+          <time datetime={post.publishDate.toISOString()} class="inline-block"
+            >{getFormattedDate(post.publishDate)}</time
+          >
+          {
+            post.updateDate && (
+              <>
+                {' '}
+                · updated{' '}
+                <time datetime={post.updateDate.toISOString()} class="inline-block">
+                  {getFormattedDate(post.updateDate)}
+                </time>
+              </>
+            )
+          }
           {
             post.author && (
               <>
                 {' '}
                 · <Icon name="tabler:user" class="w-4 h-4 inline-block -mt-0.5 dark:text-gray-400" />
-                <span class="inline-block">{post.author}</span>
+                <a class="inline-block hover:underline" href="/about">
+                  {post.author}
+                </a>
               </>
             )
           }

@@ -44,6 +44,17 @@
   .panel {
     @apply bg-panel border border-line rounded-lg;
   }
+
+  /* Text that comes from data files as HTML (set:html): inline code, links and emphasis. */
+  .rich code {
+    @apply font-mono text-[0.9em] text-primary bg-panel border border-line rounded px-1 py-0.5 break-words;
+  }
+  .rich a {
+    @apply text-primary underline underline-offset-2 hover:no-underline;
+  }
+  .rich strong {
+    @apply font-semibold text-heading;
+  }
 }
 
 #header.scroll > div:first-child {
