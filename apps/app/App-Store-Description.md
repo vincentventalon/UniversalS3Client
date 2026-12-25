@@ -1,58 +1,92 @@
-Universal S3 Client - Cloud Storage Manager
+# App Store listing — Universal S3 Client
 
-The only cloud storage app you'll ever need. Securely manage files across 14+ cloud storage providers including AWS S3, Cloudflare R2, Hetzner, DigitalOcean, and more from one beautiful interface.
+The text to put in App Store Connect at the next submission. Rewritten on 2026-12-25 against the code of 26.12.0:
+the listing live on that date still described an older app (master password, camera upload, "works offline",
+Material Design, iOS 13, Azure). Every sentence below is something the app does today; check `src/` before adding one.
 
-UNIVERSAL COMPATIBILITY
-Connect to 14 major cloud storage providers with over 100+ regions worldwide:
-- AWS S3 (33 global regions)
-- Cloudflare R2
-- Hetzner Storage
-- DigitalOcean Spaces
-- Wasabi
-- Backblaze B2
-- Google Cloud Storage
-- Azure Blob Storage
-- And 6 more providers
+The description can only change with a new version. The promotional text can change at any time.
 
-No more juggling multiple apps or web interfaces. Access all your cloud storage from one place.
+## Name (30 characters max)
 
-BANK-LEVEL SECURITY
-Your privacy is our priority:
-- Expo SecureStore encryption at rest (iOS Keychain / Android Keystore)
-- Local storage only - your data never leaves your device
-- Zero data collection or tracking
-- iOS Keychain integration
+```
+Universal S3 Client
+```
 
-EFFORTLESS FILE MANAGEMENT
-- Upload photos from camera or library
-- Create and organize folders
-- Generate secure sharing links
-- Rename, copy, and delete files
-- Bulk operations for multiple files
-- Real-time upload progress
+## Subtitle (30 characters max)
 
-BEAUTIFUL DESIGN
-Modern Material Design interface with:
-- Clean, distraction-free layout
-- Smooth animations
-- Intuitive navigation
-- Dark mode support
+```
+S3 browser for R2, B2, MinIO
+```
 
-PERFECT FOR
-- Professionals managing multiple cloud accounts
-- Photographers organizing work across platforms
-- Developers working with S3-compatible services
-- Businesses needing centralized storage access
-- Anyone wanting simplified cloud storage management
+## Promotional text (170 characters max)
 
-PRIVACY FIRST
-- No account registration required
-- No usage tracking
-- Works completely offline once configured
-- You control where your data is stored
+```
+Open an S3 bucket from your iPhone, iPad or Mac: browse, upload, preview and edit files, share presigned links. Free, open source, no account.
+```
 
-Save time, stay organized, and keep your files secure across all your cloud storage providers.
+## Keywords (100 characters max, comma-separated, no word already in the name or subtitle)
 
-Requirements: iOS 13.0 or later
+```
+aws,bucket,cloudflare,backblaze,wasabi,hetzner,object,storage,presigned,upload,files,spaces,gcs,oci
+```
 
-Keywords: cloud storage, S3, AWS, file manager, secure storage, multi-cloud, Cloudflare R2, Hetzner, DigitalOcean, enterprise storage, backup, sync, privacy, encryption
+## Description
+
+```
+Universal S3 Client opens your S3 buckets on iPhone, iPad and Mac. Pick your provider, type the bucket name, paste an access key, and browse your files. It is free and open source, with no account, no ads and no tracking.
+
+WORKS WITH S3 AND S3-COMPATIBLE STORAGE
+• AWS S3, Cloudflare R2, Backblaze B2, Wasabi
+• Hetzner, Scaleway, DigitalOcean Spaces, Linode
+• Google Cloud Storage (HMAC keys), Oracle Cloud, IBM Cloud
+• iDrive e2, MinIO and any other S3-compatible server, by its address
+The app builds the right endpoint for each provider and tests the connection before saving it. If something is wrong, it tells you which field: the access key, the secret key, the bucket or the region.
+
+BROWSE
+• Folders with breadcrumbs, list or grid view, image thumbnails
+• Search by name, sort by name, date, size or kind
+• Size, type, date and path of any object
+
+UPLOAD AND ORGANISE
+• Upload several files from Files or photos from your library
+• Multipart uploads with a real progress bar
+• Create folders, rename, copy and delete files and whole folders
+• Select several items to copy or delete them together
+
+PREVIEW AND EDIT
+• Images, full screen with zoom
+• JSON and YAML as a tree, CSV as a table, text and code with line numbers and search
+• Edit files up to 1 MB and save them back to the bucket
+
+SHARE
+• Create a presigned link to a private file, valid for 1 hour, 1 day or 7 days
+• Copy it or send it from the share sheet
+
+PRIVATE BY DESIGN
+• Your keys are stored in the device Keychain
+• No account and no server of ours: the app talks to your storage provider directly
+• No ads, no in-app purchases
+• A key limited to a single bucket is enough: the app opens one bucket per connection and never asks for the list of all your buckets
+
+GOOD TO KNOW
+• A folder shows its first 1,000 entries
+• Files are opened or shared through links; there is no "Save to Files"
+• Bucket settings (versioning, lifecycle, policies) stay in your provider's console
+• An internet connection is required
+
+Requires iOS 15.1 or later. Also runs on Apple Silicon Macs and Apple Vision Pro.
+
+Source code: github.com/vincentventalon/UniversalS3Client
+Setup guides for each provider: universals3client.com/gui
+```
+
+## Not to claim
+
+Checked against the code on 2026-12-25. None of these exists in the app:
+
+- a master password, Face ID lock or app-level encryption (keys are in the Keychain, nothing more)
+- upload from the camera, or of videos from the photo library
+- file download or "Save to Files"
+- offline use
+- sync, backup, bucket creation or deletion, a list of the account's buckets
+- Azure Blob Storage (it has no S3 API)
