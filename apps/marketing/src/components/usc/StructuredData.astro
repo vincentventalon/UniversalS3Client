@@ -4,6 +4,11 @@ export interface Props {
 }
 
 const { data } = Astro.props;
+
+// "<" is written as \u003c: the JSON is the same once parsed, and nothing in a value can be read as a tag.
+// Without it, an answer that mentions "s3.<region>.example.com" gets a stray "</region>" appended by the
+// HTML minifier, which makes the whole block invalid JSON.
+const json = JSON.stringify(data).replace(/</g, '\\u003c');
 ---
 
-<script type="application/ld+json" set:html={JSON.stringify(data)} is:inline />
+<script type="application/ld+json" set:html={json} is:inline />
