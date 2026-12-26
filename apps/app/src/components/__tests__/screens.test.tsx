@@ -41,6 +41,18 @@ const paris: S3Provider = {
   region: 'eu-west-3',
 };
 
+/** Saved by an older version: Azure is no longer offered (it has no S3 API). */
+const azure: S3Provider = {
+  id: 'p3',
+  name: 'Azure - reports',
+  type: 'azure',
+  endpoint: 'https://acct.blob.core.windows.net',
+  accessKey: 'AZKEY',
+  secretKey: 'secret',
+  region: 'westeurope',
+  accountId: 'acct',
+};
+
 function listProps(overrides: Partial<React.ComponentProps<typeof ProviderList>> = {}) {
   return {
     providers: [demo, paris],
@@ -262,6 +274,36 @@ describe('ProviderForm (add / edit)', () => {
     fireEvent.press(screen.getByTestId('connection-submit'));
     expect(props.onCancel).toHaveBeenCalled();
     expect(mockedList).not.toHaveBeenCalled();
+  });
+
+  it('no longer offers Azure for a new bucket', async () => {
+    renderForm({ existing: [azure] });
+    await wait(400);
+    expect(screen.queryByTestId('retired-provider')).toBeNull();
+    // The only saved connection is an Azure one: nothing worth copying settings from.
+    expect(screen.queryByText('Copy Settings')).toBeNull();
+    fireEvent.press(screen.getByTestId('provider-select'));
+    await wait(400);
+    fireEvent.changeText(screen.getByPlaceholderText('Search providers'), 'blob');
+    expect(screen.queryByText('Azure')).toBeNull();
+    fireEvent.changeText(screen.getByPlaceholderText('Search providers'), 'min');
+    expect(screen.getByText('MinIO')).toBeTruthy();
+  });
+
+  it('opens an Azure connection saved by an older version, explains it and lets it be removed', async () => {
+    const onRemove = jest.fn();
+    renderForm({ initial: azure, existing: [azure, paris], onRemove });
+    await wait(400);
+    expect(screen.getByText('Edit Bucket')).toBeTruthy();
+    expect(screen.getByTestId('retired-provider')).toBeTruthy();
+    expect(screen.getByText('Azure can’t be opened from this app')).toBeTruthy();
+    expect(screen.getByDisplayValue('reports')).toBeTruthy();
+    expect(screen.getByDisplayValue('acct')).toBeTruthy();
+    fireEvent.press(screen.getByText('Remove from App'));
+    await wait(400);
+    fireEvent.press(screen.getByText('Remove'));
+    expect(onRemove).toHaveBeenCalledWith(azure);
+    await wait(400);
   });
 });
 

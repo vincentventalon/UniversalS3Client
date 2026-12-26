@@ -34,6 +34,7 @@ import {
   firstInvalidField,
   getBucketName,
   getProviderRequirements,
+  isRetiredProvider,
   isUnchanged,
   normalizeAccountId,
   normalizeBucket,
@@ -70,12 +71,15 @@ export interface ProviderFormProps {
   onClosed?: () => void;
 }
 
-const PROVIDER_OPTIONS: SelectOption<S3ProviderType>[] = sortedProviderTypes().map((type) => ({
-  value: type,
-  label: PROVIDER_CONFIGS[type].name,
-  description: PROVIDER_DESCRIPTIONS[type],
-  leading: <ProviderTile type={type} size={32} />,
-}));
+const providerOptions = (keep?: S3ProviderType): SelectOption<S3ProviderType>[] =>
+  sortedProviderTypes(keep).map((type) => ({
+    value: type,
+    label: PROVIDER_CONFIGS[type].name,
+    description: PROVIDER_DESCRIPTIONS[type],
+    leading: <ProviderTile type={type} size={32} />,
+  }));
+
+const PROVIDER_OPTIONS = providerOptions();
 
 /**
  * Add / edit a bucket connection, in a sheet. Owns its fields; tests the connection
@@ -116,6 +120,9 @@ function ProviderForm({ visible, initial, existing, onCancel, onSave, onRemove, 
 
   const config = getProviderConfig(draft.type);
   const req = getProviderRequirements(draft.type);
+  // A connection saved for a provider the app no longer offers (Azure): the picker still names it.
+  const retired = isRetiredProvider(draft.type);
+  const options = useMemo(() => (retired ? providerOptions(draft.type) : PROVIDER_OPTIONS), [retired, draft.type]);
   const clean = useMemo(() => normalizeDraft(draft), [draft]);
   const validation = useMemo(() => validateDraft(clean), [clean]);
 
@@ -334,12 +341,14 @@ function ProviderForm({ visible, initial, existing, onCancel, onSave, onRemove, 
     pendingFocus.current = 'bucket';
   };
 
-  const copyOptions: SelectOption[] = existing.map((p) => ({
-    value: p.id,
-    label: getBucketName(p),
-    description: connectionSubtitle(p),
-    leading: <ProviderTile type={p.type} size={32} />,
-  }));
+  const copyOptions: SelectOption[] = existing
+    .filter((p) => !isRetiredProvider(p.type))
+    .map((p) => ({
+      value: p.id,
+      label: getBucketName(p),
+      description: connectionSubtitle(p),
+      leading: <ProviderTile type={p.type} size={32} />,
+    }));
 
   const endpointPreview = (() => {
     const url = endpointFor(clean);
@@ -473,7 +482,16 @@ function ProviderForm({ visible, initial, existing, onCancel, onSave, onRemove, 
             </Text>
           ) : null}
 
-          {!isEdit && existing.length > 0 ? (
+          {retired ? (
+            <Banner
+              tone="warning"
+              title={`${config.name} can’t be opened from this app`}
+              message={`${PROVIDER_DESCRIPTIONS[draft.type]} doesn’t speak the S3 protocol, so this connection can’t work. You can remove it below: nothing changes in your storage account.`}
+              testID="retired-provider"
+            />
+          ) : null}
+
+          {!isEdit && copyOptions.length > 0 ? (
             <Section>
               <Row
                 title="Copy Settings"
@@ -489,7 +507,7 @@ function ProviderForm({ visible, initial, existing, onCancel, onSave, onRemove, 
           <SelectField
             label="Provider"
             value={draft.type}
-            options={PROVIDER_OPTIONS}
+            options={options}
             onChange={changeProvider}
             sheetTitle="Provider"
             searchPlaceholder="Search providers"

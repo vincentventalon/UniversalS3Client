@@ -12,6 +12,7 @@ import {
   firstInvalidField,
   getBucketName,
   getProviderRequirements,
+  isRetiredProvider,
   isUnchanged,
   matchesQuery,
   normalizeAccountId,
@@ -52,7 +53,8 @@ describe('stored name format (Keychain compatibility)', () => {
   });
 
   it('round-trips through the file browser parser for every provider', () => {
-    for (const type of sortedProviderTypes()) {
+    // Azure is no longer offered, but connections saved for it are still read.
+    for (const type of sortedProviderTypes('azure')) {
       const provider = { ...minio, type, name: buildConnectionName(type, 'some.bucket-name_1') };
       expect(extractBucketName(provider)).toBe('some.bucket-name_1');
       expect(getBucketName(provider)).toBe(extractBucketName(provider));
@@ -151,8 +153,37 @@ describe('provider requirements', () => {
   it('sorts providers by name for the picker', () => {
     const names = sortedProviderTypes();
     expect(names[0]).toBe('aws');
-    expect(names).toHaveLength(15);
+    expect(names).toHaveLength(14);
     expect(names.indexOf('idrive')).toBeLessThan(names.indexOf('linode'));
+  });
+
+  it('no longer offers Azure, which has no S3 API', () => {
+    expect(isRetiredProvider('azure')).toBe(true);
+    expect(isRetiredProvider('aws')).toBe(false);
+    expect(sortedProviderTypes()).not.toContain('azure');
+  });
+
+  it('still reads an Azure connection saved by an older version', () => {
+    const saved: S3Provider = {
+      id: 'old',
+      name: 'Azure - reports',
+      type: 'azure',
+      endpoint: 'https://acct.blob.core.windows.net',
+      accessKey: 'a',
+      secretKey: 's',
+      region: 'westeurope',
+      accountId: 'acct',
+    };
+    expect(getBucketName(saved)).toBe('reports');
+    expect(connectionSubtitle(saved)).toBe('Azure · West Europe');
+    expect(matchesQuery(saved, 'azure')).toBe(true);
+    const draft = draftFromProvider(saved);
+    expect(draft.type).toBe('azure');
+    expect(isUnchanged(saved, normalizeDraft(draft))).toBe(true);
+    // Editing it keeps Azure in the picker, in alphabetical order, so the form can name it.
+    const kept = sortedProviderTypes('azure');
+    expect(kept).toHaveLength(15);
+    expect(kept.indexOf('azure')).toBe(kept.indexOf('aws') + 1);
   });
 
   it('keeps bucket, keys and a shared region when switching provider', () => {

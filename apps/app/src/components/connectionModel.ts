@@ -142,11 +142,26 @@ export const PROVIDER_DESCRIPTIONS: Record<S3ProviderType, string> = {
   wasabi: 'Hot Cloud Storage',
 };
 
-/** Providers sorted by display name (case-insensitive) for the picker. */
-export function sortedProviderTypes(): S3ProviderType[] {
-  return (Object.keys(PROVIDER_CONFIGS) as S3ProviderType[]).sort((a, b) =>
-    PROVIDER_CONFIGS[a].name.localeCompare(PROVIDER_CONFIGS[b].name, 'en', { sensitivity: 'base' })
-  );
+/**
+ * Providers the app no longer offers. Azure Blob Storage has no S3 API, so a connection to it can
+ * never answer. The type and its config stay, so that a connection saved by an older version still
+ * loads, shows its name and can be removed; it is only left out of the picker.
+ */
+const RETIRED_PROVIDERS: readonly S3ProviderType[] = ['azure'];
+
+export function isRetiredProvider(type: S3ProviderType): boolean {
+  return RETIRED_PROVIDERS.includes(type);
+}
+
+/**
+ * Providers sorted by display name (case-insensitive) for the picker, without the retired ones.
+ * `keep` is the type of the connection being edited: it stays listed even when retired, so the
+ * form can still name it.
+ */
+export function sortedProviderTypes(keep?: S3ProviderType): S3ProviderType[] {
+  return (Object.keys(PROVIDER_CONFIGS) as S3ProviderType[])
+    .filter((type) => type === keep || !isRetiredProvider(type))
+    .sort((a, b) => PROVIDER_CONFIGS[a].name.localeCompare(PROVIDER_CONFIGS[b].name, 'en', { sensitivity: 'base' }));
 }
 
 // ---------------------------------------------------------------------------
