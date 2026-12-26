@@ -1,12 +1,12 @@
 # App Store listing — Universal S3 Client
 
-The text to put in App Store Connect with version 26.12.1. Written on 2026-12-25 against the code and updated on
-2026-12-26 for 26.12.1: the listing live on that date still described an older app (master password, camera upload,
-"works offline", Material Design, iOS 13, Azure). Every sentence below is something the app does; check `src/` before
-adding one.
+The text of the App Store listing. All of it was entered in App Store Connect on 2026-12-26, in the draft of version
+26.12.1; it reaches the store when that version is approved. The listing live until then still describes an older app
+(master password, camera upload, "works offline", Material Design, iOS 13, Azure). Every sentence below is something
+the app does; check `src/` before adding one.
 
-The description, the keywords and "What's New" can only change with a new version. The promotional text and the
-privacy policy URL can change at any time.
+The name, the subtitle, the description, the keywords, "What's New" and the privacy policy URL are published with a
+new version. The promotional text can change at any time. The listing has one language, English (U.S.).
 
 ## Privacy policy URL (App Information)
 
@@ -19,8 +19,19 @@ from the move to `apps/app/` in July 2026 until a file was put back at the root 
 
 ## Screenshots
 
-Six for iPhone and six for iPad, in `store/screenshots/` (sizes, what they show and how to regenerate them:
-`store/README.md`). They replace the ones dated August 2025, which show the interface from before 26.12.0.
+Six for iPhone and six for iPad, in `store/screenshots/` (sizes, App Store Connect slots, what they show and how to
+regenerate them: `store/README.md`). They replace the ones dated August 2025, which show the interface from before
+26.12.0.
+
+## Marketing URL, support URL, copyright
+
+```
+https://universals3client.com
+https://github.com/vincentventalon/UniversalS3Client
+2026 Consulting WEB3 & Data VV LIMITED
+```
+
+The marketing URL was the GitHub repository and the copyright read "DATA CONSULTING VV 2025" until 26.12.1.
 
 ## What's New in 26.12.1 (4,000 characters max)
 
@@ -37,11 +48,15 @@ Six for iPhone and six for iPad, in `store/screenshots/` (sizes, what they show 
 Universal S3 Client
 ```
 
+"Universal S3 client" until 26.12.1.
+
 ## Subtitle (30 characters max)
 
 ```
 S3 browser for R2, B2, MinIO
 ```
+
+"Free multi S3 storage client" until 26.12.1. The keywords below are chosen for this subtitle: change them together.
 
 ## Promotional text (170 characters max)
 

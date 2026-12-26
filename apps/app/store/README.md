@@ -2,10 +2,16 @@
 
 `screenshots/` holds the images to upload in App Store Connect, in the order of their file names:
 
-| Folder | Size | App Store Connect slot |
-|---|---|---|
-| `iphone-6.9/` | 1290 × 2796 | iPhone 6.9" display (Apple scales it down for smaller iPhones) |
-| `ipad-13/` | 2048 × 2732 | iPad 13" display (Apple scales it down for smaller iPads) |
+| Folder        | Size        | App Store Connect slot                                          |
+| ------------- | ----------- | --------------------------------------------------------------- |
+| `iphone-6.9/` | 1290 × 2796 | iPhone with Dynamic Island, large display (6.5", 6.7" and 6.9") |
+| `ipad-13/`    | 2048 × 2732 | iPad, 13" display                                               |
+
+Both slots are in the Media Manager of the version ("View all sizes in Media Manager"). Every other slot stays
+empty, and App Store Connect scales these two sets down for the smaller devices. That includes the slot it marks as
+required for iPhone, the medium display (6.1" and 6.3"): left empty, it shows the large set. A screenshot left in a
+smaller slot replaces the whole set on those devices; until 26.12.1 the 11" iPad slot held a single old one. A
+screenshot removed from a version stays in the asset library of the app.
 
 The text of the listing is in [`../App-Store-Description.md`](../App-Store-Description.md).
 
