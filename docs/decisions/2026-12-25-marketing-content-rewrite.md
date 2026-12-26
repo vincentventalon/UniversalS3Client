@@ -45,3 +45,13 @@ The site describes the app people can install. So on the day that release is liv
 `appRegions` and `connect` (and for Vultr `appName`, the quirk and the fix that mention the Vultr entry) in
 `vultr.ts`, `aws-s3.ts`, `backblaze-b2.ts`, `wasabi.ts`, `digitalocean-spaces.ts`, `scaleway.ts`, `ibm-cloud.ts` and
 `oracle-cloud.ts`.
+
+On 2026-12-26 the version was set to 26.12.1, which also stops offering Azure when adding a bucket. Two more things
+to change on the day 26.12.1 is live, and not earlier:
+
+- `src/pages/gui/azure-blob.astro` says "The app's provider list still shows an Azure entry; it cannot connect".
+  Replace it with what 26.12.1 does: Azure is not in the list.
+- `src/pages/privacy.md` says the connectivity check to a Google address exists "up to and including version
+  26.12.0". Nothing to change there; check that the sentence is still true of the version on the store.
+
+To know whether 26.12.1 is live: `curl -s "https://itunes.apple.com/lookup?id=6747045182" | grep -o '"version":"[^"]*"'`.

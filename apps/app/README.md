@@ -1,132 +1,88 @@
-# Universal S3 Client
+# Universal S3 Client: the app
 
-A React Native mobile app to manage S3‑compatible object storage across multiple cloud providers from a single, secure interface.
+An S3 client for iPhone, iPad and Mac, built with Expo and React Native. It is
+[on the App Store](https://apps.apple.com/app/id6747045182), free, with no account.
 
-## What this app is for
+## What it does
 
-- Manage multiple S3 connections (AWS and 13+ S3‑compatible providers)
-- Browse buckets and objects with a clean, mobile‑first UI
-- Upload files from your device, copy/rename/delete objects and folders
-- Generate signed URLs for secure, time‑limited sharing
+- **Connections.** One connection opens one bucket: you choose a provider, type the bucket name and paste an access
+  key. The app builds the endpoint, tests the connection (it lists the bucket root) before saving, and says which
+  field is wrong when the test fails. It never asks for the list of an account's buckets, so a key limited to one
+  bucket is enough.
+- **Browsing.** Folders with breadcrumbs, list or grid view, image thumbnails, search by name, sort by name, date,
+  size or kind. A folder shows its first 1,000 entries.
+- **Uploads.** Any file from Files, images from the photo library. Multipart uploads (5 MB parts, 4 at a time) with a
+  progress bar. A file is read into memory before it is sent.
+- **Organising.** Create folders, rename, copy and delete files and whole folders, one item or a selection. Pasting
+  into another connection downloads each object and uploads it again (`copyFileCrossBucket` in `s3Service.ts`).
+- **Viewers.** Images with zoom, JSON and YAML as a tree, CSV as a table, text and code with line numbers and search.
+  Files up to 1 MB can be edited and saved back.
+- **Sharing.** Presigned links valid for 1 hour, 1 day or 7 days, copied or sent through the share sheet.
 
-## Why the app is secure
+What it does not do: download files to the device, create or delete buckets, change bucket settings, sync, back up, or
+work offline.
 
-- **On‑device encryption at rest**: Credentials are stored with Expo SecureStore (iOS Keychain / Android Keystore)
-- **No backend, no data exfiltration**: Your access keys never leave your device
-- **Principle of least privilege**: Use IAM keys scoped to the minimal permissions required
-- **Ephemeral access**: Signed URLs include expiration and are never stored permanently
-- **Full reset**: Built‑in reset clears all SecureStore entries used by the app
+## Providers
 
-See `PrivacyPolicy.md` for more details. There is no analytics and no master password prompt; protection relies on the device keystore.
+AWS S3, Backblaze B2, Cloudflare R2, DigitalOcean Spaces, Google Cloud Storage (HMAC keys), Hetzner, IBM Cloud Object
+Storage, iDrive e2, Linode (Akamai), MinIO, Oracle Cloud, Scaleway, Vultr and Wasabi. The MinIO entry takes any server
+address, so it also opens any other S3-compatible storage.
 
-## Supported providers
+The presets (endpoint pattern and regions) are in `src/config/providers.ts`. What each provider's form asks for is
+derived from them in `src/components/connectionModel.ts`.
 
-Out of the box, 15 S3‑compatible providers are supported:
+Azure Blob Storage has no S3 API. It is no longer offered for new connections; one saved by an older version still
+shows in the list and can be removed.
 
-- AWS S3 (33 regions)
-- Hetzner Storage Box (3 locations)
-- Cloudflare R2 (account ID + location hints)
-- DigitalOcean Spaces (5 regions)
-- Wasabi (6 regions)
-- Backblaze B2 (3 regions)
-- Scaleway Object Storage (3 regions)
-- Vultr Object Storage (multiple regions)
-- Linode Object Storage (3 regions)
-- Oracle Cloud Infrastructure (11 regions, namespace)
-- IBM Cloud Object Storage (cross/regional)
-- Google Cloud Storage
-- Azure Blob Storage
-- MinIO (custom endpoints)
-- iDrive e2 (custom endpoints)
+## Privacy and security
 
-Note on compatibility: the app pins AWS SDK v3.188.0 for best compatibility (e.g., Hetzner requires ≤ v3.188.0 due to checksum changes in later versions).
+- Connections, keys included, are stored in the Keychain through `expo-secure-store`, one entry per connection
+  (`src/services/secureStorage.ts`). A single-entry format used by old versions is migrated at launch.
+- The app has no backend, no analytics and no crash reporting. It talks only to the storage provider of each
+  connection, over HTTPS.
+- There is no app lock or master password: protection is the one the device gives the Keychain.
 
-## Key functionalities
+The privacy policy is at <https://universals3client.com/privacy>.
 
-- **Provider management**: add/edit/delete providers with provider‑specific fields (e.g., account ID, namespace, cluster ID, custom endpoint)
-- **Bucket/object browser**: breadcrumb navigation, pagination, pull‑to‑refresh
-- **File operations**: upload (multipart, progress), copy, rename, recursive delete
-- **Selection tools**: multi‑select for batch actions
-- **Signed URLs**: create time‑limited links for secure sharing
-- **Resilience**: network offline detection and contextual error handling
-- **Modern UI**: React Native Paper components with a clean, responsive layout
-
-## Quick start
-
-Prerequisites:
-- Node.js 18+
-- npm or yarn
-- Expo CLI
-
-Install and run:
+## Run it
 
 ```bash
-npm install --legacy-peer-deps
-npx expo start
+npm install --legacy-peer-deps   # plain `npm install` fails on peer conflicts
+npm start                        # Expo dev server
+npm test                         # jest-expo, tests in src/**/__tests__
+npm run lint
+npm run format:check
 ```
 
-Add your first provider in the app, then browse your buckets and objects.
+## Code
 
-## Build for production
-
-Install EAS CLI if not already installed:
-
-```bash
-npm install -g eas-cli
+```
+App.tsx              screens and navigation state
+src/config/          provider presets
+src/services/        S3 calls (s3Service.ts), Keychain storage, reset
+src/components/      screens: home list, connection form, file browser, object details, viewers
+src/ui/              design system primitives (rules in src/ui/README.md)
+src/theme/           colours, spacing, typography
 ```
 
-Create builds:
+- Expo SDK 54, React Native 0.81, React 19, TypeScript in strict mode. iOS 15.1 or later.
+- `@aws-sdk/*` is pinned to 3.188.0: later versions add checksums by default, which breaks uploads to Hetzner. Do not
+  upgrade without testing against a Hetzner bucket.
 
-```bash
-npx eas build -p android
-npx eas build -p ios
-```
+## Release
 
-## Releasing
+Versions follow CalVer `YY.M.MICRO`, in `expo.version` of `app.json`. Add the entry to `CHANGELOG.md` in the same
+commit as the version.
 
-iOS builds are queued automatically by GitHub Actions on every release tag (`v*`). To cut a release:
+1. Push the tag `vYY.M.MICRO` on `master`. `.github/workflows/release-ios.yml` checks that the tag equals
+   `expo.version`, then queues an EAS `production` build. The build number is incremented by EAS.
+2. When the build is finished on [expo.dev](https://expo.dev), send it to App Store Connect:
+   `npx eas submit -p ios --latest`.
+3. In App Store Connect, attach the build to the new version and submit it for review. The listing text is in
+   `App-Store-Description.md`.
 
-1. Bump `expo.version` in `app.json` (CalVer `YY.M.MICRO`) and add a `CHANGELOG.md` entry
-2. Commit and push to `master`
-3. Tag the commit and push the tag:
+The CI build needs the repository secret `EXPO_TOKEN`.
 
-```bash
-git tag -a vYY.M.MICRO <commit> -m "Release YY.M.MICRO: <summary>"
-git push origin vYY.M.MICRO
-```
+## Licence
 
-4. Watch the build on [expo.dev](https://expo.dev) (workflow exits as soon as the build is queued; iOS build runs ~4 min on Expo's macOS workers)
-5. Once the build is `FINISHED`, submit to TestFlight from your local machine:
-
-```bash
-npx eas submit -p ios --latest
-```
-
-The CI workflow verifies that the pushed tag matches `app.json` `expo.version` and fails fast on mismatch. The iOS `buildNumber` is auto-incremented by EAS (`autoIncrement: true` in `eas.json`) — no manual bump needed.
-
-**Required GitHub secret:** `EXPO_TOKEN` (generate at <https://expo.dev/settings/access-tokens>, add via repo Settings → Secrets and variables → Actions).
-
-## Platform and versions
-
-- React Native 0.76.9 + TypeScript
-- Expo SDK 52.x
-- AWS SDK v3.188.0 (client, lib‑storage, presigner)
-- iOS 13+ / Android 5.0+ (API 21+)
-
-## Important compatibility note (Hetzner)
-
-Hetzner’s S3 implementation can fail uploads with newer AWS SDKs that enforce checksums by default. If you use AWS CLI directly with Hetzner buckets:
-
-- Use AWS CLI v2.22.35 or below, or
-- Disable payload checksums: `aws configure set default.s3.payload_signing_enabled false`
-
-The app remains compatible by pinning to AWS SDK v3.188.0.
-
-## Development
-
-- Scripts: `npm run start`, `npm run android`, `npm run ios`
-- Source: `src/` (components, services, config, types, utils)
-
-## License
-
-MIT 
+MIT.

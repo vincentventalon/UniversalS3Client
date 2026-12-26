@@ -1,46 +1,50 @@
 # Universal S3 Client
 
-Product monorepo (loose, no workspaces). One repo = one product.
+A free S3 client for iPhone, iPad and Mac, and its website. It opens buckets on AWS S3 and on S3-compatible storage
+(Cloudflare R2, Backblaze B2, Wasabi, Hetzner, MinIO and others) with keys that stay in the Keychain of the device.
+
+- App Store: <https://apps.apple.com/app/id6747045182>
+- Website and setup guides per provider: <https://universals3client.com>
+- Privacy policy: <https://universals3client.com/privacy>
+
+## Layout
+
+One repository, two self-contained apps. There is no root package manager: `cd` into the app you want.
 
 ```
 apps/
-  app/        # Native macOS/iOS app (Expo / React Native) — the shipped product
-  marketing/  # universals3client.com — Astro static site (ex-us3static)
+  app/        the client, Expo / React Native (the product on the App Store)
+  marketing/  universals3client.com, a static Astro site
+docs/         development guide (DEV.md) and decisions
 ```
 
-Each app is self-contained (its own `package.json`, install & build). There is no
-root package manager; `cd` into the app you want.
+## apps/app: the client
 
-## apps/app — the client
-
-Expo / React Native app published on the App Store. See `apps/app/README.md`.
+What it does, how to run it and how a release is cut: [`apps/app/README.md`](apps/app/README.md).
 
 ```bash
 cd apps/app
 npm install --legacy-peer-deps
+npm start
 ```
 
-Release: tag `vX.Y.Z` (matching `apps/app/app.json` version) → `.github/workflows/release-ios.yml`
-queues an EAS iOS build.
+## apps/marketing: the website
 
-## apps/marketing — the website
-
-Astro static site deployed to AWS S3 + CloudFront (`s3://universals3client.com`,
-distribution `E2NABLFL93QGGP`).
+A static site built with Astro and served by Cloudflare. A push to `master` that touches `apps/marketing/**` builds
+and deploys it (`.github/workflows/deploy-marketing.yml`).
 
 ```bash
 cd apps/marketing
 npm install
-npm run dev      # local
+npm run dev      # local server
+npm run check    # astro + eslint + prettier, before committing
 npm run build    # -> dist/
-./deploy.sh      # manual build + S3 sync + CloudFront invalidation
 ```
 
-CI: pushes to `master` touching `apps/marketing/**` deploy automatically via
-`.github/workflows/deploy-marketing.yml`.
+Each provider page under `/gui/<provider>` comes from one file in `apps/marketing/src/data/providers/`. The rules for
+editing them are in [`docs/DEV.md`](docs/DEV.md).
 
-### Programmatic SEO — `/gui/<provider>`
+## Tests
 
-`apps/marketing/src/data/providers.ts` drives one "native macOS GUI for <provider>"
-landing page per S3-compatible provider (`src/pages/gui/[slug].astro`) plus a hub at
-`/gui`. Add a provider = add an entry to that file.
+Branches named `feature/**` are linted, tested and built by `.github/workflows/branche.yml`. `master` runs the same
+checks on every push.
