@@ -1,6 +1,6 @@
 {
   "name": "universal-s3-client",
-  "version": "25.9.0",
+  "version": "26.12.1",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",

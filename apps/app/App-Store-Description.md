@@ -1,10 +1,30 @@
 # App Store listing — Universal S3 Client
 
-The text to put in App Store Connect at the next submission. Rewritten on 2026-12-25 against the code of 26.12.0:
-the listing live on that date still described an older app (master password, camera upload, "works offline",
-Material Design, iOS 13, Azure). Every sentence below is something the app does today; check `src/` before adding one.
+The text to put in App Store Connect with version 26.12.1. Written on 2026-12-25 against the code and updated on
+2026-12-26 for 26.12.1: the listing live on that date still described an older app (master password, camera upload,
+"works offline", Material Design, iOS 13, Azure). Every sentence below is something the app does; check `src/` before
+adding one.
 
-The description can only change with a new version. The promotional text can change at any time.
+The description, the keywords and "What's New" can only change with a new version. The promotional text and the
+privacy policy URL can change at any time.
+
+## Privacy policy URL (App Information)
+
+```
+https://universals3client.com/privacy
+```
+
+The listing pointed to `github.com/vincentventalon/UniversalS3Client/blob/master/PrivacyPolicy.md`, which returned 404
+from the move to `apps/app/` in July 2026 until a file was put back at the root on 2026-12-26.
+
+## What's New in 26.12.1 (4,000 characters max)
+
+```
+• Vultr Object Storage connects again: the region list now uses Vultr's real cluster names.
+• More regions for AWS, Backblaze B2, Wasabi, DigitalOcean Spaces, Scaleway, IBM Cloud and Oracle Cloud.
+• The app no longer contacts a Google address to check whether the device is online. It now talks only to your storage provider.
+• Azure is no longer offered: Azure Blob Storage has no S3 API, so that entry could never connect.
+```
 
 ## Name (30 characters max)
 
@@ -37,7 +57,7 @@ Universal S3 Client opens your S3 buckets on iPhone, iPad and Mac. Pick your pro
 
 WORKS WITH S3 AND S3-COMPATIBLE STORAGE
 • AWS S3, Cloudflare R2, Backblaze B2, Wasabi
-• Hetzner, Scaleway, DigitalOcean Spaces, Linode
+• Hetzner, Scaleway, DigitalOcean Spaces, Vultr, Linode
 • Google Cloud Storage (HMAC keys), Oracle Cloud, IBM Cloud
 • iDrive e2, MinIO and any other S3-compatible server, by its address
 The app builds the right endpoint for each provider and tests the connection before saving it. If something is wrong, it tells you which field: the access key, the secret key, the bucket or the region.
@@ -82,7 +102,7 @@ Setup guides for each provider: universals3client.com/gui
 
 ## Not to claim
 
-Checked against the code on 2026-12-25. None of these exists in the app:
+Checked against the code on 2026-12-26. None of these exists in the app:
 
 - a master password, Face ID lock or app-level encryption (keys are in the Keychain, nothing more)
 - upload from the camera, or of videos from the photo library

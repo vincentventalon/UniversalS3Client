@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses [Calendar Versioning](https://calver.org/) (YY.M.MICRO).
 
-## [Unreleased]
+## [26.12.1] - 2026-12-26
 
 ### Fixed
 - **Vultr**: the region list now holds Vultr's real clusters (`ewr1`, `lax1`, `sgp1`…). The former codes (`ewr`, `lax`, `fra`…) built host names without the cluster number, which do not resolve, so the Vultr entry could not connect
@@ -13,6 +13,17 @@ and this project uses [Calendar Versioning](https://calver.org/) (YY.M.MICRO).
 
 ### Added
 - **More regions**: AWS (Taipei, New Zealand, Thailand, Chile), Backblaze B2 (us-west-000, us-west-004, us-east-005, ca-east-006), Wasabi (16 regions), DigitalOcean Spaces (13 regions), Scaleway (Milan), IBM Cloud (22 locations), Oracle Cloud (44 regions)
+
+### Removed
+- **Azure**: no longer offered when adding a bucket. Azure Blob Storage has no S3 API, so this entry could never connect. A connection saved earlier stays in the list, says why it cannot open, and can be removed
+
+## [26.12.0] - 2026-12-14
+
+### Changed
+- **New interface**: the home list, the connection form, the file browser, the object details and the file viewers were rebuilt on one design system
+
+### Fixed
+- Copy and rename now work for files whose name has accents, long dashes or emoji
 
 ## [26.5.1] - 2026-05-17
 
