@@ -48,3 +48,7 @@ editing them are in [`docs/DEV.md`](docs/DEV.md).
 
 Branches named `feature/**` are linted, tested and built by `.github/workflows/branche.yml`. `master` runs the same
 checks on every push.
+
+## Licence
+
+MIT, see [`LICENSE`](LICENSE).

@@ -51,5 +51,6 @@
     "prettier": "^3.9.5",
     "typescript": "^5.9.2"
   },
-  "private": true
+  "private": true,
+  "license": "MIT"
 }

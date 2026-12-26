@@ -85,4 +85,4 @@ The CI build needs the repository secret `EXPO_TOKEN`.
 
 ## Licence
 
-MIT.
+MIT, see [`LICENSE`](../../LICENSE) at the root of the repository.
