@@ -41,3 +41,7 @@ yarn-error.*
 .env
 .env.production
 pnpm-lock.yaml
+
+# App Store screenshots: intermediate files
+apps/app/store/screenshots/_raw/
+__pycache__/

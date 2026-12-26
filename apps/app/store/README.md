@@ -1,0 +1,40 @@
+# App Store screenshots
+
+`screenshots/` holds the images to upload in App Store Connect, in the order of their file names:
+
+| Folder | Size | App Store Connect slot |
+|---|---|---|
+| `iphone-6.9/` | 1290 × 2796 | iPhone 6.9" display (Apple scales it down for smaller iPhones) |
+| `ipad-13/` | 2048 × 2732 | iPad 13" display (Apple scales it down for smaller iPads) |
+
+The text of the listing is in [`../App-Store-Description.md`](../App-Store-Description.md).
+
+## What they show
+
+Each image is a real screen of the app with a caption above it. The screen is not captured on a device: there is no
+iOS simulator on the machine that builds this project. `make.py` renders the app's own code with react-native-web in
+a headless browser at the size of an iPhone or an iPad, then draws the device frame, the status bar and the caption
+around it.
+
+The data is invented. `mock.py` answers the app's S3 requests in place of a provider: a bucket named
+`product-assets`, a few folders and files, generated pictures. No request leaves the machine, and the keys on the
+"Add Bucket" screen are the example keys of the AWS documentation.
+
+A caption must stay true of the app. Before changing one, check the feature in `src/`.
+
+## Regenerate them
+
+After a change to a screen that appears in them:
+
+```bash
+cd apps/app
+npx expo export --platform web --output-dir /tmp/us3-web
+python3 store/make.py /tmp/us3-web store/screenshots        # both devices
+python3 store/make.py /tmp/us3-web store/screenshots iphone-6.9
+```
+
+It needs Python with `playwright` (and its Chromium) and `Pillow`, and the web harness
+`src/services/secureStorage.web.ts`, which stands in for the Keychain in a browser. That file is kept out of git on
+purpose (`.git/info/exclude`): without it the web build has no storage and the script finds no bucket to open.
+
+Intermediate files go to `store/screenshots/_raw/` (ignored by git), or to the folder named by `SHOTS_TMP`.

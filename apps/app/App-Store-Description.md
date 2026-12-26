@@ -17,6 +17,11 @@ https://universals3client.com/privacy
 The listing pointed to `github.com/vincentventalon/UniversalS3Client/blob/master/PrivacyPolicy.md`, which returned 404
 from the move to `apps/app/` in July 2026 until a file was put back at the root on 2026-12-26.
 
+## Screenshots
+
+Six for iPhone and six for iPad, in `store/screenshots/` (sizes, what they show and how to regenerate them:
+`store/README.md`). They replace the ones dated August 2025, which show the interface from before 26.12.0.
+
 ## What's New in 26.12.1 (4,000 characters max)
 
 ```
