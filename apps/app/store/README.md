@@ -33,8 +33,24 @@ python3 store/make.py /tmp/us3-web store/screenshots        # both devices
 python3 store/make.py /tmp/us3-web store/screenshots iphone-6.9
 ```
 
+## Images for the website
+
+The marketing site shows the same screens, as a phone alone on a transparent background: five general screens on the
+home page, and on each provider page the "Add Bucket" form filled in for that provider (`FORMS` in `site.py` says
+which entry, region and fields each page gets).
+
+```bash
+python3 store/site.py /tmp/us3-web ../marketing/src/assets/images/app
+```
+
+`src/components/usc/AppShot.astro` in the site displays them by file name. When a provider's form changes in the app,
+its image changes with the page that describes it.
+
+## Requirements
+
 It needs Python with `playwright` (and its Chromium) and `Pillow`, and the web harness
 `src/services/secureStorage.web.ts`, which stands in for the Keychain in a browser. That file is kept out of git on
 purpose (`.git/info/exclude`): without it the web build has no storage and the script finds no bucket to open.
 
-Intermediate files go to `store/screenshots/_raw/` (ignored by git), or to the folder named by `SHOTS_TMP`.
+Intermediate files go to a `_raw/` folder inside the output folder (ignored by git), or to the folder named by
+`SHOTS_TMP`.

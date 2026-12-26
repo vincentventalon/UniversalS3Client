@@ -2,7 +2,7 @@
 import Layout from '~/layouts/PageLayout.astro';
 import Section from '~/components/usc/Section.astro';
 import CtaButtons from '~/components/usc/CtaButtons.astro';
-import AppMock from '~/components/usc/AppMock.astro';
+import AppShot from '~/components/usc/AppShot.astro';
 import FeatureGrid from '~/components/usc/FeatureGrid.astro';
 import ProviderStrip from '~/components/usc/ProviderStrip.astro';
 import SetupSteps from '~/components/usc/SetupSteps.astro';
@@ -158,6 +158,33 @@ const faqJsonLd = {
     acceptedAnswer: { '@type': 'Answer', text: item.a },
   })),
 };
+
+const screens = [
+  {
+    shot: 'buckets',
+    title: 'All your buckets',
+    body: 'One list for every provider and every account, with search.',
+    alt: 'The list of saved buckets in Universal S3 Client: AWS, Cloudflare R2, Backblaze B2, Hetzner, Wasabi, MinIO and others',
+  },
+  {
+    shot: 'images',
+    title: 'Images at a glance',
+    body: 'Thumbnails in the grid, full screen with zoom.',
+    alt: 'A folder of images shown as a grid of thumbnails in Universal S3 Client',
+  },
+  {
+    shot: 'viewers',
+    title: 'JSON, YAML and CSV',
+    body: 'A tree or a table, with search. Edit files up to 1 MB.',
+    alt: 'A JSON file from an S3 bucket opened as a collapsible tree in Universal S3 Client',
+  },
+  {
+    shot: 'share',
+    title: 'Presigned links',
+    body: 'Share a private file for 1 hour, 1 day or 7 days.',
+    alt: 'The details of an image in Universal S3 Client, with the options to copy or share a presigned link',
+  },
+];
 ---
 
 <Layout metadata={metadata}>
@@ -179,8 +206,12 @@ const faqJsonLd = {
         <CtaButtons />
         <p class="mt-5 font-mono text-sm text-muted">Free · MIT licensed · No account · No tracking</p>
       </div>
-      <div class="flex justify-center lg:justify-end">
-        <AppMock />
+      <div class="flex justify-center lg:justify-end lg:pr-8">
+        <AppShot
+          shot="browse"
+          alt="Universal S3 Client on iPhone: the folders and files of an S3 bucket, with search, sorting and a list or grid view"
+          eager
+        />
       </div>
     </div>
   </section>
@@ -206,6 +237,25 @@ const faqJsonLd = {
     <div class="rich max-w-3xl">
       <SetupSteps steps={steps} />
     </div>
+  </Section>
+
+  <!-- Screens -->
+  <Section
+    kicker="screens"
+    title="What it looks like"
+    intro="The same app on iPhone, iPad and Mac. These are its real screens, with demo data."
+  >
+    <ul class="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4">
+      {
+        screens.map((screen) => (
+          <li class="flex flex-col items-center text-center">
+            <AppShot shot={screen.shot} alt={screen.alt} width={240} />
+            <h3 class="mt-5 font-heading text-lg font-bold text-heading">{screen.title}</h3>
+            <p class="mt-1 text-sm text-muted">{screen.body}</p>
+          </li>
+        ))
+      }
+    </ul>
   </Section>
 
   <!-- Features -->

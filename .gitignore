@@ -44,4 +44,5 @@ pnpm-lock.yaml
 
 # App Store screenshots: intermediate files
 apps/app/store/screenshots/_raw/
+apps/marketing/src/assets/images/app/_raw/
 __pycache__/

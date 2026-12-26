@@ -2,7 +2,7 @@
 import Layout from '~/layouts/PageLayout.astro';
 import Section from '~/components/usc/Section.astro';
 import CtaButtons from '~/components/usc/CtaButtons.astro';
-import AppMock from '~/components/usc/AppMock.astro';
+import AppShot from '~/components/usc/AppShot.astro';
 import FactsTable from '~/components/usc/FactsTable.astro';
 import SetupSteps from '~/components/usc/SetupSteps.astro';
 import CodeBlock from '~/components/usc/CodeBlock.astro';
@@ -101,8 +101,12 @@ const breadcrumbJsonLd = {
         <p class="mb-7"><span class="code-chip">{provider.endpoint}</span></p>
         <CtaButtons />
       </div>
-      <div class="flex justify-center lg:justify-end">
-        <AppMock provider={provider.slug} bucket="my-bucket" />
+      <div class="flex justify-center lg:justify-end lg:pr-8">
+        <AppShot
+          shot={`form-${provider.slug}`}
+          alt={`The “Add Bucket” form of Universal S3 Client filled in for ${provider.name}: the ${provider.appName} entry, the bucket name, an access key and a secret key`}
+          eager
+        />
       </div>
     </div>
   </section>

@@ -54,4 +54,8 @@ to change on the day 26.12.1 is live, and not earlier:
 - `src/pages/privacy.md` says the connectivity check to a Google address exists "up to and including version
   26.12.0". Nothing to change there; check that the sentence is still true of the version on the store.
 
+- The hero image of the Vultr page (`src/assets/images/app/form-vultr.webp`) shows the generic MinIO entry with a
+  Vultr host name, as the page tells people to do with 26.12.0. Change `FORMS["vultr"]` in `apps/app/store/site.py`
+  to the Vultr entry and regenerate the image. Regenerate the others too if their region list is shown.
+
 To know whether 26.12.1 is live: `curl -s "https://itunes.apple.com/lookup?id=6747045182" | grep -o '"version":"[^"]*"'`.
